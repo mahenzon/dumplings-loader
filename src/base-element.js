@@ -30,7 +30,7 @@ function parse(key, value) {
 }
 
 // `extends HTMLElement` is evaluated at import time, which would throw during SSR (Next.js, Nuxt).
-const Base = typeof HTMLElement === 'undefined' ? class {} : HTMLElement;
+const Base = globalThis.HTMLElement ?? class {};
 
 export function createElementClass(createLoader, appearances = []) {
   const resolveAppearance = (value) => (appearances.includes(value) ? value : DEFAULT_OPTIONS.appearance);
@@ -84,8 +84,10 @@ export function createElementClass(createLoader, appearances = []) {
         if (value) colors[key] = value;
       }
       const options = { colors, appearance: resolveAppearance(this.getAttribute('appearance')) };
-      for (const [name, key] of liveAttributes) options[key] = parse(key, this.getAttribute(name));
-      for (const key of mountFlags) options[key] = parse(key, this.getAttribute(key));
+      for (const { name, value } of this.attributes) {
+        const key = mountFlags.includes(name) ? name : liveAttributes.get(name);
+        if (key) options[key] = parse(key, value);
+      }
       this.#loader = createLoader(this.shadowRoot, options);
     }
   };

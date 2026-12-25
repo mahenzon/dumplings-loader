@@ -7,6 +7,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
 } from 'three';
+import { smooth } from './utils.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -18,8 +19,6 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-const smooth = (t) => t * t * (3 - 2 * t);
 
 /**
  * Tileable fractal value noise, `size` x `size`, values in [0, 1].
@@ -63,11 +62,13 @@ export function createNoiseField(size, { octaves = 4, baseCells = 4, persistence
   return out;
 }
 
-function texture(pixels, size, format) {
+function texture(pixels, size, { format, colorSpace, repeat }) {
   // Upload the clamped bytes directly, without copying them through a canvas.
   const map = new DataTexture(new Uint8Array(pixels.buffer), size, size, format);
   map.magFilter = LinearFilter;
   map.minFilter = LinearMipmapLinearFilter;
+  if (colorSpace) map.colorSpace = colorSpace;
+  if (repeat) map.wrapS = map.wrapT = RepeatWrapping;
   map.generateMipmaps = true;
   map.needsUpdate = true;
   return map;
@@ -93,9 +94,7 @@ export function createNoiseNormalMap(size = 256, { strength = 2, ...noise } = {}
       data[i + 3] = 255;
     }
   }
-  const map = texture(data, size);
-  map.wrapS = map.wrapT = RepeatWrapping;
-  return map;
+  return texture(data, size, { repeat: true });
 }
 
 // The original greyscale maps were sampled as sRGB. Alpha and red-only data
@@ -131,16 +130,12 @@ export function createBrothMap(centre, edge, size = 256) {
       data[i * 4 + 3] = linear[Math.round(255 * (alpha + noise * 0.1))];
     }
   }
-  const map = texture(data, size);
-  map.colorSpace = SRGBColorSpace;
-  return map;
+  return texture(data, size, { colorSpace: SRGBColorSpace });
 }
 
 export function createDoughBumpMap(size = 256) {
   const grain = createNoiseField(size, { baseCells: 12, persistence: 0.6, seed: 3 });
   const data = new Uint8Array(grain.length);
   for (let i = 0; i < grain.length; i++) data[i] = linear[Math.round(128 + (grain[i] - 0.5) * 255 * 0.9)];
-  const map = texture(data, size, RedFormat);
-  map.wrapS = map.wrapT = RepeatWrapping;
-  return map;
+  return texture(data, size, { format: RedFormat, repeat: true });
 }

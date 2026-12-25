@@ -1,16 +1,16 @@
 import { DUMPLING_SCALE, RING_RADIUS } from './constants.js';
-import { createSmoothNoise, randomIn } from './utils.js';
+import { createSmoothNoise, randomIn, smooth } from './utils.js';
 
 const TAU = Math.PI * 2;
 
 function createDrift() {
   return {
-    orbit: createSmoothNoise(randomIn(2.5, 4)),
-    radius: createSmoothNoise(randomIn(2, 3.5)),
-    tumble: createSmoothNoise(randomIn(1, 2)),
-    tilt: createSmoothNoise(randomIn(1.5, 2.5)),
-    yaw: createSmoothNoise(randomIn(3, 5)),
-    bob: createSmoothNoise(randomIn(2, 3)),
+    orbit: createSmoothNoise(2.5, 4),
+    radius: createSmoothNoise(2, 3.5),
+    tumble: createSmoothNoise(1, 2),
+    tilt: createSmoothNoise(1.5, 2.5),
+    yaw: createSmoothNoise(3, 5),
+    bob: createSmoothNoise(2, 3),
   };
 }
 
@@ -22,16 +22,18 @@ function spawn(p, layer) {
   p.size = randomIn(...layer.size);
   p.ttl = randomIn(...layer.ttl);
   if (layer.drift != null) p.drift = randomIn(-layer.drift, layer.drift);
-  p.life = 0;
+  p.life = p.life == null ? Math.random() * p.ttl : 0;
   return p;
 }
 
 function particles(layer) {
-  return Array.from({ length: layer.count }, () => {
-    const p = spawn({}, layer);
-    p.life = Math.random() * p.ttl;
-    return p;
-  });
+  return Array.from({ length: layer.count }, () => spawn({}, layer));
+}
+
+function advance(p, layer, dt) {
+  p.life += dt;
+  if (p.life >= p.ttl) spawn(p, layer);
+  return p.life / p.ttl;
 }
 
 // The simulation only updates world-space coordinates, dimensions and opacity.
@@ -131,12 +133,11 @@ export function createMotion(initial, appearance) {
       }
     }
 
+    // Paused count and axis edits change the ring, but particle ages stay fixed.
+    if (!dt && elapsed > 0) return;
     for (const b of bubbles) {
-      b.life += particleDt;
-      if (b.life >= b.ttl) spawn(b, appearance.bubbles);
-      const p = b.life / b.ttl;
-      const fraction = Math.min(1, p / 0.6);
-      const grow = fraction * fraction * (3 - 2 * fraction);
+      const p = advance(b, appearance.bubbles, particleDt);
+      const grow = smooth(Math.min(1, p / 0.6));
       const pop = p > 0.8 ? (p - 0.8) / 0.2 : 0;
       b.x = b.originX + Math.sin(b.life * 4) * 0.04;
       b.z = b.originZ;
@@ -146,9 +147,7 @@ export function createMotion(initial, appearance) {
 
     for (const { layer, sprites } of steamLayers) {
       for (const s of sprites) {
-        s.life += particleDt;
-        if (s.life >= s.ttl) spawn(s, layer);
-        const p = s.life / s.ttl;
+        const p = advance(s, layer, particleDt);
         s.x = s.originX + Math.sin(s.life * 0.6) * 0.4 + s.drift * p * 2;
         s.z = s.originZ - p * 1.2;
         s.scale = s.size * (0.7 + p * 0.8);

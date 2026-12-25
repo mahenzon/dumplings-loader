@@ -14,21 +14,17 @@ export interface DumplingsColors {
   label?: string;
 }
 
-export interface LoaderOptions {
+// Vue also accepts literal strings for numeric props.
+export interface LoaderProps<Numeric> {
   /** Number of pelmeni on the ring. */
-  count?: number;
+  count?: Numeric;
   /** Ring rotation, rad/s. Negative reverses. */
-  orbitSpeed?: number;
+  orbitSpeed?: Numeric;
   /** Per-pelmen flip speed, rad/s. */
-  tumbleSpeed?: number;
+  tumbleSpeed?: Numeric;
   spinAxis?: SpinAxis;
-  /** Vertical bobbing multiplier. */
-  bob?: number;
-  /**
-   * `0` (default) to `1`: smooth random drift of each pelmen's slot, radius, tumble speed, tilt
-   * and yaw, so the ring looks less mechanical. `0` keeps the motion fully deterministic.
-   */
-  randomness?: number;
+  /** `0` to `1`. A bare prop or `true` means `1`. */
+  randomness?: Numeric | boolean;
   /** Label text; empty string hides it. */
   label?: string;
   labelPosition?: LabelPosition;
@@ -39,6 +35,16 @@ export interface LoaderOptions {
   ripples?: boolean;
   shadows?: boolean;
   paused?: boolean;
+}
+
+export interface LoaderOptions extends LoaderProps<number> {
+  /** Vertical bobbing multiplier. */
+  bob?: number;
+  /**
+   * `0` (default) to `1`: smooth random drift of each pelmen's slot, radius, tumble speed, tilt
+   * and yaw, so the ring looks less mechanical. `0` keeps the motion fully deterministic.
+   */
+  randomness?: number;
   /** `'auto'` honours `prefers-reduced-motion`. */
   reducedMotion?: 'auto' | boolean;
   /** `null` → `min(devicePixelRatio, 2)` (scaled down a little by the realistic look). */

@@ -7,12 +7,7 @@ import { createBrothMap, createDoughBumpMap, createNoiseNormalMap } from '../pro
 import { createBubbleTexture, createSoftTexture } from '../textures.js';
 import { randomIn } from '../utils.js';
 
-export const name = 'realistic';
-
-// Rendered slightly below device resolution: the upscale gives the soft focus of the reference video.
-export const pixelRatioScale = 0.7;
-
-export const colors = Object.freeze({
+const colors = Object.freeze({
   dough: '#dfcfae',
   water: '#bfbdb6', // milky broth
   waterEdge: '#e2e0da', // foam creeping in from the wall
@@ -24,6 +19,9 @@ export const colors = Object.freeze({
   outline: '#8a7454',
   label: 'currentColor',
 });
+
+// The slight upscale gives the broth and steel a softer focus.
+export default { name: 'realistic', colors, pixelRatioScale: 0.7, create };
 
 const RIM_Y = 1;
 const FLOOR_Y = -1.8;
@@ -88,7 +86,7 @@ const WATER_NORMAL_CHUNK = /* glsl */ `
  *   ripples               { color, opacity, count, inner }
  *   update(t, dt), resize()   optional frame and sizing hooks
  */
-export function create({ scene, renderer, colors: c, options, track }) {
+function create({ scene, renderer, colors: c, options, track }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
   // ---------- Environment (reflections for the steel and the water) ----------

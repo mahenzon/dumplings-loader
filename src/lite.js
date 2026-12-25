@@ -1,6 +1,6 @@
 import { createElementClass, register } from './base-element.js';
 import { createCanvasRenderer } from './canvas.js';
-import * as cartoon from './cartoon.js';
+import { cartoon } from './cartoon.js';
 import { mountLoader } from './runtime.js';
 
 export { DEFAULT_OPTIONS } from './runtime.js';

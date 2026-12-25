@@ -1,9 +1,9 @@
-import { colors as cartoonColors } from './cartoon.js';
+import { cartoon } from './cartoon.js';
 import { createPlayback } from './playback.js';
 import STYLE from './loader.css?inline';
 
 export const DEFAULT_OPTIONS = Object.freeze({
-  appearance: 'cartoon', // 'cartoon' | 'realistic' (read once on mount)
+  appearance: cartoon.name, // 'cartoon' | 'realistic' (read once on mount)
   count: 7,
   orbitSpeed: 0.35, // rad/s, whole ring drifts around the pot
   tumbleSpeed: 1.7, // rad/s, each pelmen flips over its tangent axis
@@ -24,7 +24,7 @@ export const DEFAULT_OPTIONS = Object.freeze({
   pixelRatio: null, // null → min(devicePixelRatio, 2), scaled down a little by the realistic appearance
   // Palette of the default (cartoon) appearance. Each appearance ships its own defaults;
   // anything you pass in `colors` overrides them.
-  colors: cartoonColors,
+  colors: cartoon.colors,
 });
 
 function countOf(value) {
@@ -43,12 +43,13 @@ function append(parent, tag, className) {
 // Both renderers use the same DOM, controls, sizing and playback policy.
 export function mountLoader(container, userOptions, appearanceModule, createRenderer) {
   if (!container) throw new Error('dumplings-loader: container element is required');
+  const { name, pixelRatioScale = 1 } = appearanceModule;
   const colors = { ...appearanceModule.colors, ...userOptions.colors };
   let options = {
     ...DEFAULT_OPTIONS,
     ...userOptions,
     colors,
-    appearance: appearanceModule.name,
+    appearance: name,
     count: countOf(userOptions.count),
     randomness: randomnessOf(userOptions.randomness),
     reducedMotion: userOptions.reducedMotion ?? DEFAULT_OPTIONS.reducedMotion,
@@ -61,7 +62,7 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   // ---------- DOM ----------
   const root = document.createElement('div');
   root.className = 'dl-root';
-  root.dataset.appearance = appearanceModule.name;
+  root.dataset.appearance = name;
   append(root, 'style').textContent = STYLE;
   const stage = append(root, 'div', 'dl-stage');
   stage.setAttribute('part', 'stage');
@@ -76,11 +77,10 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   for (let i = 0; i < 3; i++) append(dots, 'span').textContent = '.';
 
   const applyLabel = () => {
-    const text = options.label ?? '';
-    const position = options.labelPosition;
-    labelText.textContent = text;
-    label.style.display = text && position !== 'none' ? '' : 'none';
-    label.classList.toggle('dl-label-top', position === 'top');
+    const { label: text, labelPosition } = options;
+    labelText.textContent = text ?? '';
+    label.style.display = text && labelPosition !== 'none' ? '' : 'none';
+    label.classList.toggle('dl-label-top', labelPosition === 'top');
   };
   applyLabel();
   const view = createRenderer(options, appearanceModule);
@@ -88,8 +88,8 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   container.appendChild(root);
 
   // ---------- Animation ----------
-  const auto = options.reducedMotion === 'auto';
-  const reducedMotionQuery = auto ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
+  const media =
+    options.reducedMotion === 'auto' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
 
   let visible = true;
   let destroyed = false;
@@ -101,7 +101,7 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
 
   const syncPlayback = () => {
     if (destroyed) return;
-    const reduced = auto ? Boolean(reducedMotionQuery?.matches) : options.reducedMotion;
+    const reduced = options.reducedMotion === true || media?.matches === true;
     const running = !(options.paused || !visible || document.hidden || reduced);
     dots.classList.toggle('dl-static', reduced);
     dots.classList.toggle('dl-paused', !running);
@@ -111,15 +111,17 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
 
   // Advance before the first paint, even if the loader starts paused or reduced.
   view.update(1.5, options);
-  let lastWidth, lastHeight;
+  let lastWidth, lastHeight, lastRatio;
   const resize = () => {
     if (destroyed) return;
     const width = stage.clientWidth || 1;
     const height = stage.clientHeight || width;
-    if (width === lastWidth && height === lastHeight) return;
+    const ratio = options.pixelRatio ?? Math.min(window.devicePixelRatio || 1, 2) * pixelRatioScale;
+    if (width === lastWidth && height === lastHeight && ratio === lastRatio) return;
     lastWidth = width;
     lastHeight = height;
-    view.resize(width, height);
+    lastRatio = ratio;
+    view.resize(width, height, ratio);
     view.render();
   };
   const resizeObserver = new ResizeObserver(resize);
@@ -135,17 +137,16 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
       : null;
   intersectionObserver?.observe(stage);
   document.addEventListener('visibilitychange', syncPlayback);
-  reducedMotionQuery?.addEventListener?.('change', syncPlayback);
+  media?.addEventListener?.('change', syncPlayback);
   syncPlayback();
 
   function setOptions(changes, apply) {
     if (destroyed) return;
     for (const key in changes) {
-      if (options[key] !== changes[key]) {
-        options = { ...options, ...changes };
-        apply?.();
-        return;
-      }
+      if (options[key] === changes[key]) continue;
+      options = { ...options, ...changes };
+      apply?.();
+      return;
     }
   }
 
@@ -156,32 +157,22 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
       return options;
     },
     get appearance() {
-      return appearanceModule.name;
+      return name;
     },
-    setCount(value) {
-      setOptions({ count: countOf(value) }, playback.invalidate);
-    },
+    setCount: (value) => setOptions({ count: countOf(value) }, playback.invalidate),
+    setSpinAxis: (spinAxis) => setOptions({ spinAxis }, playback.invalidate),
+    setRandomness: (level) => setOptions({ randomness: randomnessOf(level) }),
     setSpeed({ orbit, tumble } = {}) {
       setOptions({
         orbitSpeed: Number.isFinite(orbit) ? orbit : options.orbitSpeed,
         tumbleSpeed: Number.isFinite(tumble) ? tumble : options.tumbleSpeed,
       });
     },
-    setSpinAxis(spinAxis) {
-      setOptions({ spinAxis }, playback.invalidate);
-    },
-    setRandomness(level) {
-      setOptions({ randomness: randomnessOf(level) });
-    },
     setLabel(text, position) {
       setOptions({ label: text, labelPosition: position ?? options.labelPosition }, applyLabel);
     },
-    pause() {
-      setOptions({ paused: true }, syncPlayback);
-    },
-    resume() {
-      setOptions({ paused: false }, syncPlayback);
-    },
+    pause: () => setOptions({ paused: true }, syncPlayback),
+    resume: () => setOptions({ paused: false }, syncPlayback),
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -189,7 +180,7 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();
       document.removeEventListener('visibilitychange', syncPlayback);
-      reducedMotionQuery?.removeEventListener?.('change', syncPlayback);
+      media?.removeEventListener?.('change', syncPlayback);
       view.destroy?.();
       root.remove();
     },

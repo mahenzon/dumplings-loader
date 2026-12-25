@@ -1,5 +1,5 @@
-import * as cartoon from './cartoon.js';
-import * as realistic from './realistic.js';
+import cartoon from './cartoon.js';
+import realistic from './realistic.js';
 
 const APPEARANCES = { cartoon, realistic };
 

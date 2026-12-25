@@ -1,16 +1,21 @@
 import { CanvasTexture, Color, SRGBColorSpace } from 'three';
+import { radial } from './utils.js';
 
-export function canvasTexture(size, draw) {
+function canvasTexture(size, draw) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
-  draw(canvas.getContext('2d'), size);
+  const ctx = canvas.getContext('2d');
+  draw((x, y, radius, stops) => {
+    ctx.fillStyle = radial(ctx, x * size, y * size, radius * size, stops);
+    ctx.fillRect(0, 0, size, size);
+  });
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return texture;
 }
 
 // Use the same colour parser as the meshes, including named and rgb() colours.
-export function withAlpha(color) {
+function withAlpha(color) {
   const hex = new Color(color).getHexString();
   return (alpha) =>
     `#${hex}${Math.round(alpha * 255)
@@ -21,31 +26,26 @@ export function withAlpha(color) {
 /** Soft radial falloff for shadows and steam. */
 export function createSoftTexture(color, falloff) {
   const tint = withAlpha(color);
-  return canvasTexture(128, (ctx, s) => {
-    const c = s / 2;
-    const gradient = ctx.createRadialGradient(c, c, 0, c, c, c);
-    for (let i = 0; i <= 8; i++) gradient.addColorStop(i / 8, tint((1 - i / 8) ** falloff));
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, s, s);
-  });
+  const stops = {};
+  for (let i = 0; i <= 8; i++) stops[i / 8] = tint((1 - i / 8) ** falloff);
+  return canvasTexture(128, (paint) => paint(0.5, 0.5, 0.5, stops));
 }
 
 /** The realistic bubble has a thinner wall and a specular highlight. */
 export function createBubbleTexture(ring = false) {
-  return canvasTexture(64, (ctx, s) => {
-    const c = s / 2;
-    const body = ctx.createRadialGradient(c, c, 0, c, c, c * 0.9);
-    body.addColorStop(0, ring ? '#ffffff14' : '#ffffff8c');
-    body.addColorStop(ring ? 0.72 : 0.7, ring ? '#ffffff2e' : '#ffffffb3');
-    body.addColorStop(ring ? 0.86 : 0.9, ring ? '#ffffffe6' : '#fffffff2');
-    body.addColorStop(1, '#fff0');
-    ctx.fillStyle = body;
-    ctx.fillRect(0, 0, s, s);
-    if (!ring) return;
-    const dot = ctx.createRadialGradient(s * 0.36, s * 0.34, 0, s * 0.36, s * 0.34, s * 0.14);
-    dot.addColorStop(0, '#fffffff2');
-    dot.addColorStop(1, '#fff0');
-    ctx.fillStyle = dot;
-    ctx.fillRect(0, 0, s, s);
+  return canvasTexture(64, (paint) => {
+    const stops = ring
+      ? { 0: '#ffffff14', 0.72: '#ffffff2e', 0.86: '#ffffffe6', 1: '#fff0' }
+      : { 0: '#ffffff8c', 0.7: '#ffffffb3', 0.9: '#fffffff2', 1: '#fff0' };
+    paint(0.5, 0.5, 0.45, stops);
+    if (ring) paint(0.36, 0.34, 0.14, { 0: '#fffffff2', 1: '#fff0' });
+  });
+}
+
+export function createWaterTexture(centre, edge, highlight) {
+  const tint = withAlpha(highlight);
+  return canvasTexture(512, (paint) => {
+    paint(0.5, 0.5, 0.5, { 0.65: centre, 1: edge });
+    paint(0.36, 0.34, 0.42, { 0: tint(0.32), 1: tint(0) });
   });
 }

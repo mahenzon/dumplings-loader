@@ -1,8 +1,7 @@
 import { POT_RADIUS, RING_RADIUS } from './constants.js';
 import { randomIn } from './utils.js';
 
-export const name = 'cartoon';
-export const colors = Object.freeze({
+const colors = Object.freeze({
   dough: '#f2e3c3',
   water: '#dbe8ee',
   waterEdge: '#b6c8d3',
@@ -14,6 +13,8 @@ export const colors = Object.freeze({
   outline: '#8a7454',
   label: 'currentColor',
 });
+
+export const cartoon = { name: 'cartoon', colors };
 
 // Particle settings shared by the 2D and WebGL cartoon renderers.
 export function createEffects(c, shadowOpacity = 0.28) {

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { MeshBasicMaterial, Scene } from 'three';
 import { build } from 'vite';
 import { DEFAULT_OPTIONS, createDumplingsLoader } from 'dumplings-loader/lite';
 import { createEffects } from '../src/cartoon.js';
+import { createInstances } from '../src/instances.js';
 import { createMotion } from '../src/motion.js';
 import { createPlayback } from '../src/playback.js';
 import {
@@ -74,6 +76,48 @@ test('lower knob detail leaves the default geometry and body shape intact', asyn
   assert.equal(full.index.count / 3, 6480);
   assert.ok(small.index.count < full.index.count);
   assert.deepEqual(small.boundingBox, full.boundingBox);
+});
+
+test('knob indices stay in range when the body fills a 16-bit index buffer', async () => {
+  const { createDumplingGeometry } = await import('dumplings-loader');
+  const large = createDumplingGeometry({ uSegments: 255, vSegments: 256 });
+  const knob = large.index.array.subarray(255 * 256 * 6);
+  assert.ok(knob instanceof Uint32Array && knob.length > 0);
+  assert.ok(knob.every((i) => i >= 65536 && i < large.attributes.position.count));
+});
+
+test('WebGL packs each particle into four floats and only resizes the ring and shadows', () => {
+  const scene = new Scene();
+  const options = DEFAULT_OPTIONS;
+  const effects = createEffects(options.colors);
+  const update = createInstances(
+    {
+      scene,
+      options,
+      renderer: { shadowMap: { enabled: false } },
+      outline: new MeshBasicMaterial(),
+      track: (r) => r,
+    },
+    { ...effects, restHeight: 0 },
+  );
+  update(1.5, options);
+  const [dough, outline] = scene.children.filter((mesh) => mesh.isInstancedMesh);
+  const layers = scene.children.filter((mesh) => mesh.geometry.isInstancedBufferGeometry);
+  assert.equal(layers.length, 4);
+  for (const { geometry } of layers) {
+    assert.equal(geometry.attributes.particle.array.length, geometry.instanceCount * 4);
+  }
+  const shadow = layers.find((mesh) => mesh.position.y === effects.shadow.y).geometry;
+  const bubbles = layers.find((mesh) => mesh.position.y === effects.bubbles.y).geometry.attributes.particle;
+  const version = bubbles.version;
+  for (const count of [3, 20, 2]) {
+    update(0, { ...options, count });
+    assert.equal(shadow.instanceCount, count);
+    assert.equal(dough.count, count);
+    assert.equal(outline.instanceMatrix, dough.instanceMatrix);
+    assert.ok(shadow.attributes.particle.getW(count - 1) > 0);
+    assert.equal(bubbles.version, version);
+  }
 });
 
 test('disabling effects skips their particles', () => {

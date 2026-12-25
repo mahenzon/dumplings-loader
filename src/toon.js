@@ -1,5 +1,4 @@
 import { BackSide, Color, DataTexture, RedFormat, ShaderMaterial } from 'three';
-import { canvasTexture, withAlpha } from './textures.js';
 
 /** Stepped gradient for MeshToonMaterial. More levels → softer, less "cel" look. */
 export function createGradientMap(levels = [0.46, 0.58, 0.7, 0.82, 0.92, 1]) {
@@ -30,25 +29,5 @@ export function createOutlineMaterial(color, thickness) {
         gl_FragColor = vec4(color, 1.0);
       }
     `,
-  });
-}
-
-/** Water surface: milky broth with a gentle vignette and a soft reflection towards the light. */
-export function createWaterTexture(centre, edge, highlight) {
-  return canvasTexture(512, (ctx, s) => {
-    const c = s / 2;
-    const base = ctx.createRadialGradient(c, c, 0, c, c, c);
-    base.addColorStop(0, centre);
-    base.addColorStop(0.65, centre);
-    base.addColorStop(1, edge);
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, s, s);
-
-    const glow = ctx.createRadialGradient(s * 0.36, s * 0.34, 0, s * 0.36, s * 0.34, s * 0.42);
-    const tint = withAlpha(highlight);
-    glow.addColorStop(0, tint(0.32));
-    glow.addColorStop(1, tint(0));
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, s, s);
   });
 }

@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { HANDLE_ANGLE, POT_RADIUS } from '../constants.js';
 import { createDumplingGeometry } from '../dumpling-geometry.js';
-import { createBubbleTexture, createSoftTexture } from '../textures.js';
-import { createGradientMap, createWaterTexture } from '../toon.js';
-import { createEffects } from '../cartoon.js';
+import { createBubbleTexture, createSoftTexture, createWaterTexture } from '../textures.js';
+import { createGradientMap } from '../toon.js';
+import { cartoon, createEffects } from '../cartoon.js';
 
-export { name, colors } from '../cartoon.js';
+export default { ...cartoon, create };
 
 /**
  * Cel-shaded look: flat toon dough, painted water disc, sprite contact shadows.
  * See ./realistic.js for the contract every appearance implements.
  */
-export function create({ scene, options, colors: c, track, outline }) {
+function create({ scene, options, colors: c, track, outline }) {
   // ---------- Lights (key from the top-left of the screen) ----------
   scene.add(new THREE.HemisphereLight(0xffffff, 0xbfb4a4, 0.9));
   scene.add(new THREE.AmbientLight(0xffffff, 0.25));

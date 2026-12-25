@@ -1,28 +1,9 @@
 import type { CSSProperties, ForwardRefExoticComponent, HTMLAttributes, RefAttributes } from 'react';
-import type {
-  Appearance,
-  DumplingsLoaderAttributes,
-  DumplingsLoaderElement,
-  LabelPosition,
-  SpinAxis,
-} from './index.js';
+import type { Appearance, DumplingsLoaderAttributes, DumplingsLoaderElement } from './index.js';
+import type { LoaderProps } from './shared.js';
 
-export interface DumplingsLoaderProps {
+export interface DumplingsLoaderProps extends LoaderProps<number> {
   appearance?: Appearance;
-  count?: number;
-  label?: string;
-  labelPosition?: LabelPosition;
-  orbitSpeed?: number;
-  tumbleSpeed?: number;
-  spinAxis?: SpinAxis;
-  /** `0`..`1`; `true` means `1`. */
-  randomness?: number | boolean;
-  paused?: boolean;
-  outline?: boolean;
-  bubbles?: boolean;
-  steam?: boolean;
-  ripples?: boolean;
-  shadows?: boolean;
   id?: string;
   className?: string;
   style?: CSSProperties;

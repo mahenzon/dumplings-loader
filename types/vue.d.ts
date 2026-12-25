@@ -1,22 +1,9 @@
 import type { DefineComponent } from 'vue';
-import type { Appearance, DumplingsLoaderAttributes, LabelPosition, SpinAxis } from './index.js';
+import type { Appearance, DumplingsLoaderAttributes } from './index.js';
+import type { LoaderProps } from './shared.js';
 
-export interface DumplingsLoaderProps {
+export interface DumplingsLoaderProps extends LoaderProps<number | string> {
   appearance?: Appearance;
-  count?: number | string;
-  label?: string;
-  labelPosition?: LabelPosition;
-  orbitSpeed?: number | string;
-  tumbleSpeed?: number | string;
-  spinAxis?: SpinAxis;
-  /** `0`..`1`; `true` means `1`. */
-  randomness?: number | boolean | string;
-  paused?: boolean;
-  outline?: boolean;
-  bubbles?: boolean;
-  steam?: boolean;
-  ripples?: boolean;
-  shadows?: boolean;
 }
 
 /**

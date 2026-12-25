@@ -1,5 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, SphereGeometry } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BufferAttribute, BufferGeometry, Float32BufferAttribute, SphereGeometry } from 'three';
 
 /**
  * Procedural cartoon pelmen (Russian dumpling).
@@ -22,12 +21,14 @@ export function createDumplingGeometry({
   vSegments = 36,
   knobSegments = 24,
 } = {}) {
-  const vertices = (uSegments + 1) * vSegments;
+  // Reserve space for the knob in the final buffers so the body never needs copying.
+  const knob = new SphereGeometry(tube * 0.36, knobSegments, (knobSegments * 2) / 3);
+  knob.scale(1, 0.75, 1.3).translate(-ringRadius, 0, 0);
+  const bodyVertices = (uSegments + 1) * vSegments;
+  const vertices = bodyVertices + knob.attributes.position.count;
   const positions = new Float32BufferAttribute(vertices * 3, 3);
   const uvs = new Float32BufferAttribute(vertices * 2, 2);
-  const indices = [];
-  let vertex = 0;
-  const half = arc / 2;
+
   // Every section uses the same profile, only the taper and crimp vary along the arc.
   const profile = Array.from({ length: vSegments }, (_, j) => {
     const v = j / vSegments;
@@ -38,9 +39,10 @@ export function createDumplingGeometry({
     return { v, c, s, outer, lip, pinch: 1 - 0.78 * outer };
   });
 
+  let vertex = 0;
   for (let i = 0; i <= uSegments; i++) {
     const t = i / uSegments;
-    const theta = -half + t * arc;
+    const theta = -arc / 2 + t * arc;
 
     // Fat belly at theta = 0, pinched corners near the ends, rounded caps at the tips.
     const belly = Math.pow(Math.sin(Math.PI * t), 0.6);
@@ -49,43 +51,47 @@ export function createDumplingGeometry({
 
     const rx = Math.cos(theta);
     const rz = Math.sin(theta);
-    const cx = ringRadius * rx;
-    const cz = ringRadius * rz;
 
     const wave = 0.6 + 0.4 * Math.sin(theta * crimpWaves);
     const lipTilt = Math.sin(theta * crimpWaves + 1.2);
 
     for (const { v, c, s, outer, lip, pinch } of profile) {
-      const radial = tube * taper * c * (1 + 0.25 * outer) + crimp * lip * wave * cap;
+      const radius = ringRadius + tube * taper * c * (1 + 0.25 * outer) + crimp * lip * wave * cap;
       const vertical = height * taper * s * pinch + crimp * 0.6 * lip * lipTilt * taper;
 
-      positions.setXYZ(vertex, cx + radial * rx, vertical, cz + radial * rz);
+      positions.setXYZ(vertex, radius * rx, vertical, radius * rz);
       uvs.setXY(vertex, t, v);
       vertex++;
     }
   }
 
-  for (let i = 0; i < uSegments; i++) {
-    for (let j = 0; j < vSegments; j++) {
-      const a = i * vSegments + j;
-      const b = i * vSegments + ((j + 1) % vSegments);
-      indices.push(a, b, a + vSegments, b, b + vSegments, a + vSegments);
-    }
+  const Index = vertices > 65535 ? Uint32Array : Uint16Array;
+  const quads = uSegments * vSegments;
+  const indices = new Index(quads * 6 + knob.index.count);
+  for (let a = 0; a < quads; a++) {
+    const b = (a + 1) % vSegments === 0 ? a + 1 - vSegments : a + 1;
+    const i = a * 6;
+    indices[i] = a;
+    indices[i + 1] = indices[i + 3] = b;
+    indices[i + 2] = indices[i + 5] = a + vSegments;
+    indices[i + 4] = b + vSegments;
   }
 
-  const body = new BufferGeometry();
-  body.setAttribute('position', positions);
-  body.setAttribute('uv', uvs);
-  body.setIndex(indices);
-  body.computeVertexNormals();
-
-  // Knob where the two corners are pressed together.
-  const knob = new SphereGeometry(tube * 0.36, knobSegments, (knobSegments * 2) / 3);
-  knob.scale(1, 0.75, 1.3);
-  knob.translate(-ringRadius, 0, 0);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', positions);
+  geometry.setAttribute('uv', uvs);
+  // Compute body normals only. The sphere already has smooth normals across its UV seam.
+  geometry.setIndex(new BufferAttribute(indices.subarray(0, quads * 6), 1));
+  geometry.computeVertexNormals();
+  for (const [name, attribute] of Object.entries(knob.attributes)) {
+    geometry.attributes[name].set(attribute.array, bodyVertices * attribute.itemSize);
+  }
+  let offset = quads * 6;
+  for (const index of knob.index.array) indices[offset++] = bodyVertices + index;
+  geometry.setIndex(new BufferAttribute(indices, 1));
 
   // Centre on the origin so tumbling looks balanced.
-  const merged = mergeGeometries([body, knob]).center();
-  merged.computeBoundingSphere();
-  return merged;
+  geometry.center();
+  geometry.computeBoundingSphere();
+  return geometry;
 }
