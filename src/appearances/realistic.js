@@ -41,57 +41,25 @@ const HANDLE_ROOT_RADIUS = POT_RADIUS + 0.35;
 const HANDLE_Y = 0.55;
 const HANDLE_PITCH = 0.1; // rad, the grip rises slightly away from the pot
 
-/**
- * Phenolic saucepan grip seen from above: a rounded-rectangle bar that pinches into a waist behind
- * the collar, widens towards a round tip and has a hanging hole. Built by extruding the top-view
- * outline with a bevel (rounded edges), then smoothing the normals. Lies along +x, centred on y = 0;
- * ~0.6 wide at the neck, ~0.78 at the tip, 0.7 thick.
- */
+// The two curves trace the grip's narrow waist and the flare toward the hanging hole.
 function createGripGeometry() {
-  const bevel = 0.2;
-  // Half-widths of the flat top face along the grip; the bevel adds `bevel` all around.
-  const edge = [
-    [0, 0.42],
-    [0.7, 0.38],
-    [1.6, 0.4],
-    [2.6, 0.48],
-    [3.4, 0.56],
-    [3.8, 0.58],
-  ];
-  const [tipX, tipRadius] = edge[edge.length - 1];
   const shape = new THREE.Shape();
-  shape.moveTo(edge[0][0], -edge[0][1]);
-  shape.splineThru(edge.slice(1).map(([x, y]) => new THREE.Vector2(x, -y)));
-  shape.absarc(tipX, 0, tipRadius, -Math.PI / 2, Math.PI / 2, false);
-  shape.splineThru(
-    edge
-      .slice(0, -1)
-      .reverse()
-      .map(([x, y]) => new THREE.Vector2(x, y)),
-  );
+  shape.moveTo(0, -0.42);
+  shape.bezierCurveTo(1.27, -0.27, 2.53, -0.51, 3.8, -0.58);
+  shape.absarc(3.8, 0, 0.58, -Math.PI / 2, Math.PI / 2, false);
+  shape.bezierCurveTo(2.53, 0.51, 1.27, 0.27, 0, 0.42);
   shape.closePath();
   const hole = new THREE.Path();
-  hole.absarc(tipX - 0.05, 0, 0.34, 0, Math.PI * 2, true);
+  hole.absarc(3.75, 0, 0.34, 0, Math.PI * 2, true);
   shape.holes.push(hole);
 
-  const extruded = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.3,
-    steps: 1,
-    curveSegments: 16,
-    bevelEnabled: true,
-    bevelThickness: 0.2,
-    bevelSize: bevel,
-    bevelSegments: 6,
-  });
+  const extruded = new THREE.ExtrudeGeometry(shape, { depth: 0.3, curveSegments: 10, bevelSize: 0.2 });
   // ExtrudeGeometry is flat-shaded (duplicated vertices); weld it and rebuild smooth normals.
   extruded.deleteAttribute('uv');
   extruded.deleteAttribute('normal');
-  const geometry = mergeVertices(extruded, 1e-4);
-  extruded.dispose();
+  const geometry = mergeVertices(extruded);
   geometry.computeVertexNormals();
-  geometry.rotateX(-Math.PI / 2); // extrusion axis → +y
-  geometry.translate(0, -(0.3 / 2), 0);
-  return geometry;
+  return geometry.rotateX(-Math.PI / 2).translate(0, -0.15, 0);
 }
 
 // Scrolls two copies of the tileable normal map in different directions so the broth surface shimmers.
@@ -166,101 +134,67 @@ export function create({ scene, renderer, colors: c, options, track }) {
   const pot = new THREE.Group();
   scene.add(pot);
 
-  const steel = (color, extra = {}) =>
-    track(
-      new THREE.MeshPhysicalMaterial({
-        color,
-        metalness: 1,
-        roughness: 0.26,
-        anisotropy: 0.55, // brushed / spun finish
-        envMapIntensity: 1,
-        ...extra,
-      }),
-    );
-  const shaded = (mesh) => {
-    mesh.castShadow = Boolean(options.shadows);
-    mesh.receiveShadow = true;
+  function part(geometry, material, parent = pot) {
+    const mesh = new THREE.Mesh(track(geometry), track(material));
+    mesh.castShadow = mesh.receiveShadow = key.castShadow;
+    parent.add(mesh);
     return mesh;
-  };
+  }
+  const steel = (color, extra) =>
+    new THREE.MeshPhysicalMaterial({ color, metalness: 1, anisotropy: 0.55, ...extra });
 
-  // Inner wall: open cone, seen from inside. Casts too, so the near wall shades the water and the
-  // whole pot shades the table (DoubleSide: a single-sided surface would drop out of the shadow map).
-  const wallGeometry = track(
+  // Cast from both sides of the open wall and floor to shade the water and table.
+  const wall = part(
     new THREE.CylinderGeometry(WALL_TOP_RADIUS, WALL_BOTTOM_RADIUS, RIM_Y - FLOOR_Y, 128, 1, true),
+    steel(c.potInside, {
+      side: THREE.BackSide,
+      shadowSide: THREE.DoubleSide,
+      roughness: 0.42,
+      envMapIntensity: 0.8,
+    }),
   );
-  const wallInner = shaded(
-    new THREE.Mesh(
-      wallGeometry,
-      steel(c.potInside, {
-        side: THREE.BackSide,
-        shadowSide: THREE.DoubleSide,
-        roughness: 0.42,
-        envMapIntensity: 0.8,
-      }),
-    ),
-  );
-  wallInner.position.y = (RIM_Y + FLOOR_Y) / 2;
-  pot.add(wallInner);
-
-  const floorGeometry = track(new THREE.CircleGeometry(WALL_BOTTOM_RADIUS, 96));
-  const floor = shaded(
-    new THREE.Mesh(
-      floorGeometry,
-      steel('#3e4245', {
-        shadowSide: THREE.DoubleSide,
-        roughness: 0.6,
-        anisotropy: 0.2,
-        envMapIntensity: 0.4,
-      }),
-    ),
+  wall.position.y = (RIM_Y + FLOOR_Y) / 2;
+  const floor = part(
+    new THREE.CircleGeometry(WALL_BOTTOM_RADIUS, 96),
+    steel('#3e4245', { shadowSide: THREE.DoubleSide, roughness: 0.6, anisotropy: 0.2, envMapIntensity: 0.4 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = FLOOR_Y;
-  pot.add(floor);
 
-  // Rolled lip: flattened torus overhanging the wall top; reads as a wide bright band from above.
-  const rimGeometry = track(new THREE.TorusGeometry(RIM_CENTRE_RADIUS, RIM_TUBE, 32, 160));
-  const rim = shaded(new THREE.Mesh(rimGeometry, steel(c.pot, { roughness: 0.2 })));
+  const rim = part(
+    new THREE.TorusGeometry(RIM_CENTRE_RADIUS, RIM_TUBE, 20, 128),
+    steel(c.pot, { roughness: 0.2 }),
+  );
   rim.rotation.x = Math.PI / 2;
   rim.scale.z = 0.5;
   rim.position.y = RIM_Y;
-  pot.add(rim);
 
-  // Handle: black phenolic grip behind a flared steel collar, towards the bottom-right like in the
-  // reference. The group's local +x runs along the handle, away from the pot.
+  // Local +x points along the handle, away from the pot.
   const handle = new THREE.Group();
   handle.rotation.y = -HANDLE_ANGLE;
-  handle.position.set(
-    Math.cos(HANDLE_ANGLE) * HANDLE_ROOT_RADIUS,
-    HANDLE_Y,
-    Math.sin(HANDLE_ANGLE) * HANDLE_ROOT_RADIUS,
-  );
+  handle.position.y = HANDLE_Y;
+  handle.translateX(HANDLE_ROOT_RADIUS);
   pot.add(handle);
-
-  const collarGeometry = track(new THREE.CylinderGeometry(0.36, 0.4, 0.5, 48));
-  collarGeometry.rotateZ(-Math.PI / 2); // axis along +x, the wider end towards the pot
-  const collar = shaded(
-    new THREE.Mesh(collarGeometry, steel(c.pot, { roughness: 0.38, envMapIntensity: 0.7 })),
+  const collar = part(
+    new THREE.CylinderGeometry(0.36, 0.4, 0.5, 48).rotateZ(-Math.PI / 2),
+    steel(c.pot, { roughness: 0.38, envMapIntensity: 0.7 }),
+    handle,
   );
-  collar.scale.set(1, 1, 1.15);
+  collar.scale.z = 1.15;
   collar.position.x = 0.25;
-  handle.add(collar);
-
-  const gripGeometry = track(createGripGeometry());
-  const gripMaterial = track(
+  const grip = part(
+    createGripGeometry(),
     new THREE.MeshPhysicalMaterial({
       color: c.handle,
-      metalness: 0,
       roughness: 0.5,
       clearcoat: 0.5,
       clearcoatRoughness: 0.22,
       envMapIntensity: 0.45,
     }),
+    handle,
   );
-  const grip = shaded(new THREE.Mesh(gripGeometry, gripMaterial));
-  grip.position.x = 0.45; // neck sits inside the collar
+  grip.position.x = 0.45;
   grip.rotation.z = HANDLE_PITCH;
-  handle.add(grip);
 
   // Table: catches the pot's and the handle's shadow, fades out before the canvas edge so the
   // shadow never ends in a hard line at the frame boundary.
@@ -328,6 +262,7 @@ export function create({ scene, renderer, colors: c, options, track }) {
       crimpWaves: 9,
       uSegments: 72,
       vSegments: 32,
+      knobSegments: 12,
       tube: 0.58,
       height: 0.66,
     }),
@@ -337,7 +272,6 @@ export function create({ scene, renderer, colors: c, options, track }) {
   const dumplingMaterial = track(
     new THREE.MeshPhysicalMaterial({
       color: c.dough,
-      metalness: 0,
       roughness: 0.6,
       bumpMap: bump,
       bumpScale: 0.012,

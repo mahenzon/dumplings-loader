@@ -11,7 +11,7 @@ export { name, colors } from '../cartoon.js';
  * Cel-shaded look: flat toon dough, painted water disc, sprite contact shadows.
  * See ./realistic.js for the contract every appearance implements.
  */
-export function create({ scene, options, colors: c, track, withOutline }) {
+export function create({ scene, options, colors: c, track, outline }) {
   // ---------- Lights (key from the top-left of the screen) ----------
   scene.add(new THREE.HemisphereLight(0xffffff, 0xbfb4a4, 0.9));
   scene.add(new THREE.AmbientLight(0xffffff, 0.25));
@@ -26,45 +26,44 @@ export function create({ scene, options, colors: c, track, withOutline }) {
   const pot = new THREE.Group();
   scene.add(pot);
 
-  const steel = (color, extra = {}) =>
-    track(new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.55, ...extra }));
+  function part(geometry, color, extra) {
+    const material = new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.55, ...extra });
+    const mesh = new THREE.Mesh(track(geometry), track(material));
+    if (outline) {
+      const hull = new THREE.Mesh(geometry, outline);
+      hull.renderOrder = -1;
+      mesh.add(hull);
+    }
+    pot.add(mesh);
+    return mesh;
+  }
 
-  // Slanted wall: from above it reads as a shaded band between the rim and the water.
-  const wallGeometry = track(
+  // Only the inside of the slanted wall faces the overhead camera.
+  const wall = part(
     new THREE.CylinderGeometry(POT_RADIUS + 0.05, POT_RADIUS - 0.5, 2.4, 96, 1, true),
+    c.potInside,
+    {
+      side: THREE.BackSide,
+      roughness: 0.7,
+    },
   );
-  const wallInner = new THREE.Mesh(
-    wallGeometry,
-    steel(c.potInside, { side: THREE.BackSide, roughness: 0.7 }),
-  );
-  wallInner.position.y = -0.6;
-  pot.add(wallInner);
-  const wallOuter = new THREE.Mesh(wallGeometry, steel(c.pot, { side: THREE.FrontSide }));
-  wallOuter.position.y = -0.6;
-  pot.add(withOutline(wallOuter));
+  wall.position.y = -0.6;
+  const rim = part(new THREE.TorusGeometry(POT_RADIUS + 0.05, 0.24, 16, 128), c.pot, { roughness: 0.4 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.6;
 
-  const rimGeometry = track(new THREE.TorusGeometry(POT_RADIUS + 0.05, 0.24, 24, 128));
-  const rimMesh = new THREE.Mesh(rimGeometry, steel(c.pot, { roughness: 0.4 }));
-  rimMesh.rotation.x = Math.PI / 2;
-  rimMesh.position.y = 0.6;
-  pot.add(withOutline(rimMesh));
-
-  // Handle towards the bottom-right of the screen, like in the reference.
-  const addHandlePart = (geometry, material, offset, depth) => {
-    const mesh = new THREE.Mesh(track(geometry), material);
+  function handle(mesh, offset, depth) {
     mesh.rotation.set(0, -HANDLE_ANGLE, Math.PI / 2, 'YXZ');
     mesh.scale.z = depth;
-    const distance = POT_RADIUS + offset;
-    mesh.position.set(Math.cos(HANDLE_ANGLE) * distance, 0.5, Math.sin(HANDLE_ANGLE) * distance);
-    pot.add(withOutline(mesh));
-  };
-  addHandlePart(
-    new THREE.CapsuleGeometry(0.36, 2.8, 8, 24),
-    steel(c.handle, { metalness: 0.1, roughness: 0.75 }),
+    mesh.position.y = 0.5;
+    mesh.translateY(-POT_RADIUS - offset);
+  }
+  handle(
+    part(new THREE.CapsuleGeometry(0.36, 2.8, 8, 24), c.handle, { metalness: 0.1, roughness: 0.75 }),
     1.7,
     0.6,
   );
-  addHandlePart(new THREE.CylinderGeometry(0.42, 0.42, 0.6, 24), steel(c.pot), 0.4, 0.8);
+  handle(part(new THREE.CylinderGeometry(0.42, 0.42, 0.6, 24), c.pot), 0.4, 0.8);
 
   // ---------- Water ----------
   const waterTexture = track(createWaterTexture(c.water, c.waterEdge, c.waterHighlight));
@@ -76,7 +75,7 @@ export function create({ scene, options, colors: c, track, withOutline }) {
   // ---------- Dumplings ----------
   const gradientMap = track(createGradientMap());
   // Six samples per crimp are enough for the small on-screen silhouette.
-  const dumplingGeometry = track(createDumplingGeometry({ uSegments: 60, vSegments: 24 }));
+  const dumplingGeometry = track(createDumplingGeometry({ uSegments: 60, vSegments: 24, knobSegments: 12 }));
   const dumplingMaterial = track(new THREE.MeshToonMaterial({ color: c.dough, gradientMap }));
 
   const effects = createEffects(c);

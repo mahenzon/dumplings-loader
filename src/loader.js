@@ -84,14 +84,7 @@ function createWebGLRenderer(options, appearanceModule) {
   };
 
   const outline = options.outline && track(createOutlineMaterial(colors.outline, 0.035));
-  const withOutline = (mesh) => {
-    if (!outline) return mesh;
-    const hull = new THREE.Mesh(mesh.geometry, outline);
-    hull.renderOrder = -1;
-    mesh.add(hull);
-    return mesh;
-  };
-  const appearance = appearanceModule.create({ scene, renderer, colors, options, track, withOutline });
+  const appearance = appearanceModule.create({ scene, renderer, colors, options, track, outline });
   const motion = createMotion(options, appearance);
 
   const layers = [];

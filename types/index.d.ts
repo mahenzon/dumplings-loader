@@ -29,6 +29,8 @@ export interface DumplingGeometryOptions {
   crimpWaves?: number;
   uSegments?: number;
   vSegments?: number;
+  /** Segments around the pinched ends. Defaults to 24. */
+  knobSegments?: number;
 }
 
 export const DEFAULT_OPTIONS: ResolvedDumplingsLoaderOptions;

@@ -1,17 +1,10 @@
-import { BackSide, Color, DataTexture, NearestFilter, RGBAFormat, ShaderMaterial } from 'three';
+import { BackSide, Color, DataTexture, RedFormat, ShaderMaterial } from 'three';
 import { canvasTexture, withAlpha } from './textures.js';
 
 /** Stepped gradient for MeshToonMaterial. More levels → softer, less "cel" look. */
 export function createGradientMap(levels = [0.46, 0.58, 0.7, 0.82, 0.92, 1]) {
-  const data = new Uint8Array(levels.length * 4);
-  levels.forEach((level, i) => {
-    const v = Math.round(level * 255);
-    data.set([v, v, v, 255], i * 4);
-  });
-  const texture = new DataTexture(data, levels.length, 1, RGBAFormat);
-  texture.minFilter = NearestFilter;
-  texture.magFilter = NearestFilter;
-  texture.generateMipmaps = false;
+  const data = Uint8Array.from(levels, (level) => Math.round(level * 255));
+  const texture = new DataTexture(data, levels.length, 1, RedFormat);
   texture.needsUpdate = true;
   return texture;
 }

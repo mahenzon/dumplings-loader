@@ -62,6 +62,15 @@ test('the 3D entry accepts only declared appearance names', async () => {
   }
 });
 
+test('lower knob detail leaves the default geometry and body shape intact', async () => {
+  const { createDumplingGeometry } = await import('dumplings-loader');
+  const full = createDumplingGeometry();
+  const small = createDumplingGeometry({ knobSegments: 12 });
+  assert.equal(full.index.count / 3, 6480);
+  assert.ok(small.index.count < full.index.count);
+  assert.deepEqual(small.boundingBox, full.boundingBox);
+});
+
 test('disabling effects skips their particles', () => {
   const options = { ...DEFAULT_OPTIONS, bubbles: false, steam: false, ripples: false, shadows: false };
   const motion = createMotion(options, createEffects(options.colors));

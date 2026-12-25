@@ -20,10 +20,13 @@ export function createDumplingGeometry({
   crimpWaves = 10,
   uSegments = 80,
   vSegments = 36,
+  knobSegments = 24,
 } = {}) {
-  const positions = [];
-  const uvs = [];
+  const vertices = (uSegments + 1) * vSegments;
+  const positions = new Float32BufferAttribute(vertices * 3, 3);
+  const uvs = new Float32BufferAttribute(vertices * 2, 2);
   const indices = [];
+  let vertex = 0;
   const half = arc / 2;
   // Every section uses the same profile, only the taper and crimp vary along the arc.
   const profile = Array.from({ length: vSegments }, (_, j) => {
@@ -56,8 +59,9 @@ export function createDumplingGeometry({
       const radial = tube * taper * c * (1 + 0.25 * outer) + crimp * lip * wave * cap;
       const vertical = height * taper * s * pinch + crimp * 0.6 * lip * lipTilt * taper;
 
-      positions.push(cx + radial * rx, vertical, cz + radial * rz);
-      uvs.push(t, v);
+      positions.setXYZ(vertex, cx + radial * rx, vertical, cz + radial * rz);
+      uvs.setXY(vertex, t, v);
+      vertex++;
     }
   }
 
@@ -70,22 +74,18 @@ export function createDumplingGeometry({
   }
 
   const body = new BufferGeometry();
-  body.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  body.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  body.setAttribute('position', positions);
+  body.setAttribute('uv', uvs);
   body.setIndex(indices);
   body.computeVertexNormals();
 
   // Knob where the two corners are pressed together.
-  const knob = new SphereGeometry(tube * 0.36, 24, 16);
+  const knob = new SphereGeometry(tube * 0.36, knobSegments, (knobSegments * 2) / 3);
   knob.scale(1, 0.75, 1.3);
   knob.translate(-ringRadius, 0, 0);
 
-  const merged = mergeGeometries([body, knob], false);
-  body.dispose();
-  knob.dispose();
-
   // Centre on the origin so tumbling looks balanced.
-  merged.center();
+  const merged = mergeGeometries([body, knob]).center();
   merged.computeBoundingSphere();
   return merged;
 }
