@@ -3,11 +3,10 @@ import { createMotion } from './motion.js';
 
 const TAU = Math.PI * 2;
 
-function disc(ctx, radius, fill) {
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, TAU);
-  ctx.fillStyle = fill;
-  ctx.fill();
+function circle(radius) {
+  const path = new Path2D();
+  path.arc(0, 0, radius, 0, TAU);
+  return path;
 }
 
 // A tapered, bent roll of dough with a thin scalloped seam. Only the seam is
@@ -48,6 +47,9 @@ export function createCanvasRenderer(options, cartoon) {
     return paint;
   };
   const potRadius = POT_RADIUS + 0.29;
+  const rim = circle(potRadius);
+  const water = circle(POT_RADIUS - 0.2);
+  const unit = circle(1);
   const pot = radial(0, 0, potRadius, [
     [0, c.water],
     [0.58, c.water],
@@ -65,18 +67,13 @@ export function createCanvasRenderer(options, cartoon) {
   collar.addColorStop(0, c.potInside);
   collar.addColorStop(0.35, c.pot);
   collar.addColorStop(1, c.potInside);
-  const shadow =
-    options.shadows &&
+  const fade = (color, edge) =>
     radial(0, 0, 1, [
-      [0, c.shadow],
-      [1, 'transparent'],
+      [0, color],
+      [1, edge],
     ]);
-  const steam =
-    options.steam &&
-    radial(0, 0, 1, [
-      [0, '#fff'],
-      [1, '#fff0'],
-    ]);
+  const shadow = options.shadows && fade(c.shadow, 'transparent');
+  const steam = options.steam && fade('#fff', '#fff0');
   const light = radial(-0.34, -0.4, 1.45, [
     [0, '#fffce5cc'],
     [0.62, '#fff3c999'],
@@ -97,17 +94,18 @@ export function createCanvasRenderer(options, cartoon) {
     ctx.fillStyle = collar;
     ctx.fillRect(POT_RADIUS, -0.36, 0.7, 0.72);
     ctx.restore();
-    disc(ctx, potRadius, pot);
-    if (outline) ctx.stroke();
+    ctx.fillStyle = pot;
+    ctx.fill(rim);
+    if (outline) ctx.stroke(rim);
     ctx.globalAlpha = 0.32;
-    disc(ctx, POT_RADIUS - 0.2, shine);
+    ctx.fillStyle = shine;
+    ctx.fill(water);
     ctx.globalAlpha = 1;
   }
 
   function drawDumpling(d) {
     ctx.save();
-    ctx.translate(d.x, d.z);
-    ctx.scale(d.scale, d.scale);
+    ctx.transform(d.scale, 0, 0, d.scale, d.x, d.z);
     // Orthographic projection of local X/Z after yaw, then Z and X
     // rotations. Keep lighting fixed to the screen as the ring turns.
     const sin = Math.sin(d.yaw);
@@ -122,7 +120,6 @@ export function createCanvasRenderer(options, cartoon) {
     ctx.rotate(d.angle);
     ctx.save();
     ctx.transform(xx, zx, xz, zz, 0, 0);
-    ctx.fillStyle = c.dough;
     if (outline) ctx.stroke(lip);
     ctx.fill(lip);
     ctx.restore();
@@ -136,25 +133,27 @@ export function createCanvasRenderer(options, cartoon) {
     }
     ctx.restore();
     if (outline) ctx.stroke();
-    ctx.fillStyle = c.dough;
     ctx.fill();
     ctx.fillStyle = light;
     ctx.fill();
     ctx.restore();
   }
 
-  const circle = new Path2D();
-  circle.arc(0, 0, 1, 0, TAU);
-  let scale;
+  let scale, cx, cy;
   function spots(particles, paint, radius = 0.5, alpha = 1) {
     if (!particles.length) return;
     ctx.save();
-    ctx.fillStyle = paint;
+    const rings = particles === motion.ripples;
+    if (rings) {
+      ctx.lineWidth = 0.1;
+      ctx.strokeStyle = paint;
+    } else ctx.fillStyle = paint;
     for (const p of particles) {
       const r = p.scale * radius * scale;
-      ctx.setTransform(r, 0, 0, r, canvas.width / 2 + p.x * scale, canvas.height / 2 + p.z * scale);
+      ctx.setTransform(r, 0, 0, r, cx + p.x * scale, cy + p.z * scale);
       ctx.globalAlpha = p.opacity * alpha;
-      ctx.fill(circle);
+      if (rings) ctx.stroke(unit);
+      else ctx.fill(unit);
     }
     ctx.restore();
   }
@@ -166,30 +165,22 @@ export function createCanvasRenderer(options, cartoon) {
       const ratio = options.pixelRatio ?? Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.round(width * ratio));
       canvas.height = Math.max(1, Math.round(height * ratio));
-      scale = Math.min(canvas.width, canvas.height) / (FRAME_RADIUS * 2);
+      cx = canvas.width / 2;
+      cy = canvas.height / 2;
+      scale = Math.min(cx, cy) / FRAME_RADIUS;
     },
     render() {
-      const { width, height } = canvas;
       ctx.resetTransform();
-      ctx.clearRect(0, 0, width, height);
-      ctx.setTransform(scale, 0, 0, scale, width / 2, height / 2);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(scale, 0, 0, scale, cx, cy);
       ctx.lineWidth = 0.065;
       ctx.strokeStyle = c.outline;
       drawPot();
 
-      ctx.save();
-      ctx.strokeStyle = c.waterHighlight;
-      for (const r of motion.ripples) {
-        ctx.globalAlpha = r.opacity;
-        ctx.lineWidth = r.scale * 0.1;
-        ctx.beginPath();
-        ctx.arc(r.x, r.z, r.scale, 0, TAU);
-        ctx.stroke();
-      }
-      ctx.restore();
-
+      spots(motion.ripples, c.waterHighlight, 1);
       spots(motion.shadows, shadow);
       spots(motion.bubbles, '#fff', 0.43, 0.8);
+      ctx.fillStyle = c.dough;
       for (const d of motion.dumplings) drawDumpling(d);
       for (const { sprites } of motion.steamLayers) spots(sprites, steam);
     },

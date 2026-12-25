@@ -32,7 +32,7 @@ test('both renderers share the ring, flip axes, and count scaling', () => {
   const motion = createMotion(DEFAULT_OPTIONS, createEffects(DEFAULT_OPTIONS.colors));
   motion.update(1.5, DEFAULT_OPTIONS);
   const [first] = motion.dumplings;
-  const { angle, spinZ } = first;
+  const { angle, spinZ, scale } = first;
   assert.equal(motion.dumplings.length, 7);
   assert.equal(motion.setCount(7), false);
   assert.equal(motion.dumplings[0], first, 'repeating the count must preserve the initial phases');
@@ -50,7 +50,8 @@ test('both renderers share the ring, flip axes, and count scaling', () => {
   assert.ok(Math.abs(first.spinZ) <= 0.18);
   assert.equal(motion.setCount(14), true);
   assert.equal(motion.dumplings.length, 14);
-  assert.ok(motion.dumplings[0].scale < first.scale);
+  assert.ok(motion.dumplings[0].scale < scale);
+  assert.equal(motion.dumplings[0], first, 'resizing the ring should retain existing phases');
 });
 
 test('the 3D entry accepts only declared appearance names', async () => {

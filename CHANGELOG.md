@@ -20,8 +20,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Count and spin-axis edits now appear on paused and reduced-motion loaders. Reapplying the
-  same count preserves the pelmeni positions.
+- Count and spin-axis edits now appear on paused and reduced-motion loaders. Changing the
+  count preserves the motion of the remaining dumplings.
 - Pausing or destroying a loader inside a render callback stops the animation loop.
 - An unknown `appearance` attribute now falls back to `cartoon` and keeps the element visible.
 - Each cartoon shadow now fades with its own dumpling. Destroying a realistic loader

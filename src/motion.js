@@ -39,6 +39,7 @@ function particles(layer) {
 export function createMotion(initial, appearance) {
   const dumplings = [];
   const shadows = [];
+  const withShadows = initial.shadows && appearance.shadow;
   const bubbles = initial.bubbles ? particles(appearance.bubbles) : [];
   const steamLayers = initial.steam
     ? appearance.steam.map((layer) => ({ layer, sprites: particles(layer) }))
@@ -47,16 +48,16 @@ export function createMotion(initial, appearance) {
 
   function setCount(n) {
     if (n === dumplings.length) return false;
-    dumplings.length = shadows.length = 0;
+    // Keep the phases and drift of surviving dumplings when redistributing the ring.
+    dumplings.length = n;
+    if (withShadows) shadows.length = n;
     // Keep the dough and random drift inside each slot on crowded rings.
     const slot = TAU / n;
     const scale = Math.min(DUMPLING_SCALE, (slot * RING_RADIUS) / 2.4);
     const slotDrift = Math.min(1, slot) * 0.12;
     for (let i = 0; i < n; i++) {
-      dumplings.push({
-        scale,
-        slotDrift,
-        baseAngle: i * slot + randomIn(-0.08, 0.08),
+      const d = (dumplings[i] ??= {
+        offset: randomIn(-0.08, 0.08),
         radius: RING_RADIUS + randomIn(-0.12, 0.12),
         tumbleRate: randomIn(0.85, 1.15),
         tumblePhase: randomIn(0, TAU),
@@ -66,7 +67,10 @@ export function createMotion(initial, appearance) {
         baseYaw: randomIn(-0.25, 0.25),
         tumbleDrift: 0,
       });
-      if (initial.shadows && appearance.shadow) shadows.push({});
+      d.scale = scale;
+      d.slotDrift = slotDrift;
+      d.baseAngle = i * slot + d.offset;
+      if (withShadows) shadows[i] ??= {};
     }
     return true;
   }

@@ -40,14 +40,16 @@ function createLayer(count, { texture = null, color = 0xffffff, inner, y = 0.015
   return mesh;
 }
 
-const transform = new THREE.Matrix4();
-
 function updateLayer(mesh, particles) {
   const { instanceMatrix, geometry } = mesh;
+  const matrix = instanceMatrix.array;
   const { color } = geometry.attributes;
-  for (let i = 0; i < particles.length; i++) {
+  // InstancedMesh starts with identity matrices. Only X/Z scale and translation change.
+  for (let i = 0, offset = 0; i < particles.length; i++, offset += 16) {
     const { x, z, scale, opacity } = particles[i];
-    mesh.setMatrixAt(i, transform.makeScale(scale, 1, scale).setPosition(x, 0, z));
+    matrix[offset] = matrix[offset + 10] = scale;
+    matrix[offset + 12] = x;
+    matrix[offset + 14] = z;
     color.setW(i, opacity);
   }
   instanceMatrix.needsUpdate = color.needsUpdate = true;
@@ -112,7 +114,13 @@ function createWebGLRenderer(options, appearanceModule) {
     dumplings?.dispose();
     ring.clear();
   }
-  function buildRing(count) {
+  function resizeRing(count) {
+    // Reuse small buffers across edits, but avoid uploading a large unused tail every frame.
+    const capacity = dumplings?.instanceMatrix.count ?? 0;
+    if (count <= capacity && capacity <= Math.max(16, 2 * count)) {
+      for (const mesh of ring.children) mesh.count = count;
+      return;
+    }
     clearRing();
     dumplings = instances(appearance.dumplingGeometry, appearance.dumplingMaterial, count);
     dumplings.castShadow = dumplings.receiveShadow = renderer.shadowMap.enabled;
@@ -130,20 +138,20 @@ function createWebGLRenderer(options, appearanceModule) {
     }
   }
 
-  const pose = new THREE.Object3D();
+  const pose = new THREE.Matrix4();
+  const yaw = new THREE.Matrix4();
+  const rotation = new THREE.Euler();
+  const size = new THREE.Vector3();
   return {
     handle: { canvas: renderer.domElement, scene, camera, renderer },
     update(dt, current) {
       motion.update(dt, current);
-      if (dumplings?.count !== current.count) buildRing(current.count);
+      if (dumplings?.count !== current.count) resizeRing(current.count);
       for (let i = 0; i < motion.dumplings.length; i++) {
         const d = motion.dumplings[i];
-        pose.position.set(d.x, d.lift + appearance.restHeight, d.z);
-        pose.rotation.set(d.spinX, -d.angle, d.spinZ, 'YXZ');
-        pose.rotateY(d.yaw);
-        pose.scale.setScalar(d.scale);
-        pose.updateMatrix();
-        dumplings.setMatrixAt(i, pose.matrix);
+        pose.makeRotationFromEuler(rotation.set(d.spinX, -d.angle, d.spinZ, 'YXZ'));
+        pose.multiply(yaw.makeRotationY(d.yaw)).scale(size.setScalar(d.scale));
+        dumplings.setMatrixAt(i, pose.setPosition(d.x, d.lift + appearance.restHeight, d.z));
       }
       dumplings.instanceMatrix.needsUpdate = true;
       if (shadows) updateLayer(shadows, motion.shadows);
