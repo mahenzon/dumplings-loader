@@ -1,74 +1,50 @@
-import { CanvasTexture, SRGBColorSpace } from 'three';
-
-export function rgba(hex, alpha) {
-  const h = hex.replace('#', '');
-  const full =
-    h.length === 3
-      ? h
-          .split('')
-          .map((ch) => ch + ch)
-          .join('')
-      : h;
-  const r = parseInt(full.slice(0, 2), 16);
-  const g = parseInt(full.slice(2, 4), 16);
-  const b = parseInt(full.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${alpha})`;
-}
+import { CanvasTexture, Color, SRGBColorSpace } from 'three';
 
 export function canvasTexture(size, draw) {
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  draw(ctx, size);
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d'), size);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return texture;
 }
 
-/** Soft radial blob: opaque `color` in the centre fading to transparent. Used for shadows, steam, bubbles. */
-export function createSoftTexture(hex = '#ffffff', { inner = 0, falloff = 1 } = {}) {
+// Use the same colour parser as the meshes, including named and rgb() colours.
+export function withAlpha(color) {
+  const hex = new Color(color).getHexString();
+  return (alpha) =>
+    `#${hex}${Math.round(alpha * 255)
+      .toString(16)
+      .padStart(2, '0')}`;
+}
+
+/** Soft radial falloff for shadows and steam. */
+export function createSoftTexture(color, falloff) {
+  const tint = withAlpha(color);
   return canvasTexture(128, (ctx, s) => {
     const c = s / 2;
-    const gradient = ctx.createRadialGradient(c, c, inner * c, c, c, c);
-    const stops = 8;
-    for (let i = 0; i <= stops; i++) {
-      const t = i / stops;
-      gradient.addColorStop(t, rgba(hex, Math.pow(1 - t, falloff).toFixed(3)));
-    }
+    const gradient = ctx.createRadialGradient(c, c, 0, c, c, c);
+    for (let i = 0; i <= 8; i++) gradient.addColorStop(i / 8, tint((1 - i / 8) ** falloff));
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, s, s);
   });
 }
 
-/** Small bubble: soft body with a slightly brighter rim. */
-export function createBubbleTexture() {
-  return canvasTexture(64, (ctx, s) => {
-    const c = s / 2;
-    const gradient = ctx.createRadialGradient(c, c, 0, c, c, c * 0.9);
-    gradient.addColorStop(0, 'rgba(255,255,255,0.55)');
-    gradient.addColorStop(0.7, 'rgba(255,255,255,0.7)');
-    gradient.addColorStop(0.9, 'rgba(255,255,255,0.95)');
-    gradient.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, s, s);
-  });
-}
-
-/** Thin-walled bubble: transparent body, bright ring and a small specular dot. Reads as a real water bubble. */
-export function createRingBubbleTexture() {
+/** The realistic bubble has a thinner wall and a specular highlight. */
+export function createBubbleTexture(ring = false) {
   return canvasTexture(64, (ctx, s) => {
     const c = s / 2;
     const body = ctx.createRadialGradient(c, c, 0, c, c, c * 0.9);
-    body.addColorStop(0, 'rgba(255,255,255,0.08)');
-    body.addColorStop(0.72, 'rgba(255,255,255,0.18)');
-    body.addColorStop(0.86, 'rgba(255,255,255,0.9)');
-    body.addColorStop(1, 'rgba(255,255,255,0)');
+    body.addColorStop(0, ring ? '#ffffff14' : '#ffffff8c');
+    body.addColorStop(ring ? 0.72 : 0.7, ring ? '#ffffff2e' : '#ffffffb3');
+    body.addColorStop(ring ? 0.86 : 0.9, ring ? '#ffffffe6' : '#fffffff2');
+    body.addColorStop(1, '#fff0');
     ctx.fillStyle = body;
     ctx.fillRect(0, 0, s, s);
+    if (!ring) return;
     const dot = ctx.createRadialGradient(s * 0.36, s * 0.34, 0, s * 0.36, s * 0.34, s * 0.14);
-    dot.addColorStop(0, 'rgba(255,255,255,0.95)');
-    dot.addColorStop(1, 'rgba(255,255,255,0)');
+    dot.addColorStop(0, '#fffffff2');
+    dot.addColorStop(1, '#fff0');
     ctx.fillStyle = dot;
     ctx.fillRect(0, 0, s, s);
   });

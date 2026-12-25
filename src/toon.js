@@ -1,5 +1,5 @@
 import { BackSide, Color, DataTexture, NearestFilter, RGBAFormat, ShaderMaterial } from 'three';
-import { canvasTexture, rgba } from './textures.js';
+import { canvasTexture, withAlpha } from './textures.js';
 
 /** Stepped gradient for MeshToonMaterial. More levels → softer, less "cel" look. */
 export function createGradientMap(levels = [0.46, 0.58, 0.7, 0.82, 0.92, 1]) {
@@ -27,8 +27,8 @@ export function createOutlineMaterial(color, thickness) {
     vertexShader: /* glsl */ `
       uniform float thickness;
       void main() {
-        vec3 p = position + normalize(normal) * thickness;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        vec3 transformed = position + normalize(normal) * thickness;
+        #include <project_vertex>
       }
     `,
     fragmentShader: /* glsl */ `
@@ -52,8 +52,9 @@ export function createWaterTexture(centre, edge, highlight) {
     ctx.fillRect(0, 0, s, s);
 
     const glow = ctx.createRadialGradient(s * 0.36, s * 0.34, 0, s * 0.36, s * 0.34, s * 0.42);
-    glow.addColorStop(0, rgba(highlight, 0.32));
-    glow.addColorStop(1, rgba(highlight, 0));
+    const tint = withAlpha(highlight);
+    glow.addColorStop(0, tint(0.32));
+    glow.addColorStop(1, tint(0));
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, s, s);
   });

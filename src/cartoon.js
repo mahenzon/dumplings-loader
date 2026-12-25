@@ -16,8 +16,9 @@ export const colors = Object.freeze({
 });
 
 // Particle settings shared by the 2D and WebGL cartoon renderers.
-export function createEffects(c) {
+export function createEffects(c, shadowOpacity = 0.28) {
   return {
+    shadow: { y: 0.02, opacity: shadowOpacity },
     bubbles: {
       count: 30,
       opacity: 0.8,
@@ -35,7 +36,7 @@ export function createEffects(c) {
         ttl: [3.5, 6],
         y: 1.5,
         drift: 0.4,
-        radius: [0.3, POT_RADIUS - 0.4],
+        radius: () => randomIn(0.3, POT_RADIUS - 0.4),
       },
     ],
     ripples: { color: c.waterHighlight, opacity: 0.3, count: 6, inner: 0.9 },

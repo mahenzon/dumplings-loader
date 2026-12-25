@@ -4,7 +4,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FRAME_RADIUS, HANDLE_ANGLE, POT_RADIUS, RING_RADIUS } from '../constants.js';
 import { createDumplingGeometry } from '../dumpling-geometry.js';
 import { createBrothMaps, createDoughBumpMap, createNoiseNormalMap } from '../procedural.js';
-import { createRingBubbleTexture, createSoftTexture } from '../textures.js';
+import { createBubbleTexture, createSoftTexture } from '../textures.js';
 import { randomIn } from '../utils.js';
 
 export const name = 'realistic';
@@ -114,10 +114,10 @@ const WATER_NORMAL_CHUNK = /* glsl */ `
  * Appearance contract (shared with ./cartoon.js):
  *   restHeight            ring centre height at rest (y)
  *   dumplingGeometry / dumplingMaterial
- *   shadow                { create(d) → Object3D | null, update(d, lift) } or null
- *   bubbles               { texture, count, opacity, size, ttl, y, radius() } or null
- *   steam                 [{ texture, count, opacity, size, ttl, y, drift, radius }]
- *   ripples               { color, opacity, count, inner } or null
+ *   shadow                optional contact shadow layer for the cartoon pot
+ *   bubbles               { texture, count, opacity, size, ttl, y, radius() }
+ *   steam                 [{ texture, count, opacity, size, ttl, y, drift, radius() }]
+ *   ripples               { color, opacity, count, inner }
  *   update(t, dt)         optional per-frame hook
  */
 export function create({ scene, renderer, colors: c, options, track }) {
@@ -125,7 +125,7 @@ export function create({ scene, renderer, colors: c, options, track }) {
   renderer.toneMappingExposure = 0.92;
   if (options.shadows) {
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
   }
 
   // ---------- Environment (reflections for the steel and the water) ----------
@@ -142,6 +142,7 @@ export function create({ scene, renderer, colors: c, options, track }) {
   const key = new THREE.DirectionalLight(0xfff0dc, 1.4);
   key.position.set(-6, 12, -5);
   if (options.shadows) {
+    track(key.shadow);
     key.castShadow = true;
     key.shadow.mapSize.set(1536, 1536);
     const extent = FRAME_RADIUS + 1.6;
@@ -218,7 +219,7 @@ export function create({ scene, renderer, colors: c, options, track }) {
   pot.add(floor);
 
   // Rolled lip: flattened torus overhanging the wall top; reads as a wide bright band from above.
-  const rimGeometry = track(new THREE.TorusGeometry(RIM_CENTRE_RADIUS, RIM_TUBE, 48, 256));
+  const rimGeometry = track(new THREE.TorusGeometry(RIM_CENTRE_RADIUS, RIM_TUBE, 32, 160));
   const rim = shaded(new THREE.Mesh(rimGeometry, steel(c.pot, { roughness: 0.2 })));
   rim.rotation.x = Math.PI / 2;
   rim.scale.z = 0.5;
@@ -325,8 +326,8 @@ export function create({ scene, renderer, colors: c, options, track }) {
     createDumplingGeometry({
       crimp: 0.09,
       crimpWaves: 9,
-      uSegments: 96,
-      vSegments: 48,
+      uSegments: 72,
+      vSegments: 32,
       tube: 0.58,
       height: 0.66,
     }),
@@ -355,7 +356,7 @@ export function create({ scene, renderer, colors: c, options, track }) {
     shader.uniforms.uSubmerge = { value: 0.5 };
     shader.vertexShader = `varying float vDlWorldY;\n${shader.vertexShader.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n  vDlWorldY = (modelMatrix * vec4(transformed, 1.0)).y;',
+      '#include <project_vertex>\n  vDlWorldY = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;',
     )}`;
     shader.fragmentShader = `varying float vDlWorldY;\nuniform vec3 uBroth;\nuniform float uSubmerge;\n${shader.fragmentShader
       .replace(
@@ -376,16 +377,8 @@ export function create({ scene, renderer, colors: c, options, track }) {
     restHeight: -0.28,
     dumplingGeometry,
     dumplingMaterial,
-    shadow: {
-      create(d) {
-        d.mesh.castShadow = true;
-        d.mesh.receiveShadow = true;
-        return null;
-      },
-      update() {},
-    },
     bubbles: {
-      texture: track(createRingBubbleTexture()),
+      texture: options.bubbles && track(createBubbleTexture(true)),
       count: 46,
       opacity: 0.7,
       size: [0.06, 0.2],
@@ -402,25 +395,25 @@ export function create({ scene, renderer, colors: c, options, track }) {
     steam: [
       {
         // Wisps.
-        texture: track(createSoftTexture('#efeeea', { falloff: 1.1 })),
+        texture: options.steam && track(createSoftTexture('#efeeea', 1.1)),
         count: 18,
         opacity: 0.3,
         size: [2.2, 4],
         ttl: [4, 7],
         y: 2,
         drift: 0.5,
-        radius: [0.3, WATER_RADIUS - 0.4],
+        radius: () => randomIn(0.3, WATER_RADIUS - 0.4),
       },
       {
         // Standing haze over the whole pot.
-        texture: track(createSoftTexture('#f2f1ed', { falloff: 0.9 })),
+        texture: options.steam && track(createSoftTexture('#f2f1ed', 0.9)),
         count: 4,
         opacity: 0.2,
         size: [7, 9.5],
         ttl: [8, 12],
         y: 2.2,
         drift: 0.15,
-        radius: [0, 1.4],
+        radius: () => randomIn(0, 1.4),
       },
     ],
     ripples: { color: c.waterHighlight, opacity: 0.11, count: 5, inner: 0.95 },

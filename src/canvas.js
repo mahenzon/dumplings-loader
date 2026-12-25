@@ -12,6 +12,7 @@ function disc(ctx, radius, fill) {
 
 // A tapered, bent roll of dough with a thin scalloped seam. Only the seam is
 // flat. Each rounded section retains its thickness when seen edge-on.
+let pelmen;
 function createPelmen() {
   const lip = new Path2D();
   const body = [];
@@ -36,8 +37,8 @@ export function createCanvasRenderer(options, cartoon) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('dumplings-loader/lite: Canvas 2D is unavailable');
   const { colors: c, outline } = options;
-  const motion = createMotion(options, cartoon.createEffects(c));
-  const { lip, body } = createPelmen();
+  const motion = createMotion(options, cartoon.createEffects(c, 0.24));
+  const { lip, body } = (pelmen ??= createPelmen());
 
   // Canvas gradients use the current transform at paint time. Reuse them at
   // every size, including for the individual shadows, bubbles and steam.
@@ -64,14 +65,18 @@ export function createCanvasRenderer(options, cartoon) {
   collar.addColorStop(0, c.potInside);
   collar.addColorStop(0.35, c.pot);
   collar.addColorStop(1, c.potInside);
-  const shadow = radial(0, 0, 1, [
-    [0, c.shadow],
-    [1, 'transparent'],
-  ]);
-  const steam = radial(0, 0, 1, [
-    [0, '#fff'],
-    [1, '#fff0'],
-  ]);
+  const shadow =
+    options.shadows &&
+    radial(0, 0, 1, [
+      [0, c.shadow],
+      [1, 'transparent'],
+    ]);
+  const steam =
+    options.steam &&
+    radial(0, 0, 1, [
+      [0, '#fff'],
+      [1, '#fff0'],
+    ]);
   const light = radial(-0.34, -0.4, 1.45, [
     [0, '#fffce5cc'],
     [0.62, '#fff3c999'],
@@ -138,27 +143,33 @@ export function createCanvasRenderer(options, cartoon) {
     ctx.restore();
   }
 
-  function spot(x, z, radius, opacity, paint) {
+  const circle = new Path2D();
+  circle.arc(0, 0, 1, 0, TAU);
+  let scale;
+  function spots(particles, paint, radius = 0.5, alpha = 1) {
+    if (!particles.length) return;
     ctx.save();
-    ctx.translate(x, z);
-    ctx.scale(radius, radius);
-    ctx.globalAlpha = opacity;
-    disc(ctx, 1, paint);
+    ctx.fillStyle = paint;
+    for (const p of particles) {
+      const r = p.scale * radius * scale;
+      ctx.setTransform(r, 0, 0, r, canvas.width / 2 + p.x * scale, canvas.height / 2 + p.z * scale);
+      ctx.globalAlpha = p.opacity * alpha;
+      ctx.fill(circle);
+    }
     ctx.restore();
   }
 
   return {
     handle: { canvas },
-    setCount: motion.setCount,
     update: motion.update,
     resize(width, height) {
       const ratio = options.pixelRatio ?? Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.round(width * ratio));
       canvas.height = Math.max(1, Math.round(height * ratio));
+      scale = Math.min(canvas.width, canvas.height) / (FRAME_RADIUS * 2);
     },
     render() {
       const { width, height } = canvas;
-      const scale = Math.min(width, height) / (FRAME_RADIUS * 2);
       ctx.resetTransform();
       ctx.clearRect(0, 0, width, height);
       ctx.setTransform(scale, 0, 0, scale, width / 2, height / 2);
@@ -177,17 +188,10 @@ export function createCanvasRenderer(options, cartoon) {
       }
       ctx.restore();
 
-      if (options.shadows) {
-        for (const d of motion.dumplings) {
-          const lift = Math.max(0.2, 1 + d.lift * 1.5);
-          spot(d.x + 0.22, d.z + 0.18, d.scale * 1.55 * lift, Math.min(1, 0.24 / lift), shadow);
-        }
-      }
-      for (const b of motion.bubbles) spot(b.x, b.z, b.scale * 0.43, b.opacity * 0.8, '#fff');
+      spots(motion.shadows, shadow);
+      spots(motion.bubbles, '#fff', 0.43, 0.8);
       for (const d of motion.dumplings) drawDumpling(d);
-      for (const { sprites } of motion.steamLayers) {
-        for (const s of sprites) spot(s.x, s.z, s.scale / 2, s.opacity, steam);
-      }
+      for (const { sprites } of motion.steamLayers) spots(sprites, steam);
     },
   };
 }

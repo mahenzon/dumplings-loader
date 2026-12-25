@@ -34,6 +34,12 @@ function countOf(value) {
 
 const randomnessOf = (value) => Math.min(1, Math.max(0, Number(value) || 0));
 
+function append(parent, tag, className) {
+  const child = document.createElement(tag);
+  if (className) child.className = className;
+  return parent.appendChild(child);
+}
+
 // Both renderers use the same DOM, controls, sizing and playback policy.
 export function mountLoader(container, userOptions, appearanceModule, createRenderer) {
   if (!container) throw new Error('dumplings-loader: container element is required');
@@ -56,33 +62,23 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   const root = document.createElement('div');
   root.className = 'dl-root';
   root.dataset.appearance = appearanceModule.name;
-  const style = document.createElement('style');
-  style.textContent = STYLE;
-  root.appendChild(style);
-
-  const stage = document.createElement('div');
-  stage.className = 'dl-stage';
+  append(root, 'style').textContent = STYLE;
+  const stage = append(root, 'div', 'dl-stage');
   stage.setAttribute('part', 'stage');
-  root.appendChild(stage);
-
-  const label = document.createElement('div');
-  label.className = 'dl-label';
+  const label = append(root, 'div', 'dl-label');
   label.setAttribute('part', 'label');
   label.setAttribute('role', 'status');
   label.setAttribute('aria-live', 'polite');
-  const labelText = document.createElement('span');
-  const dots = document.createElement('span');
-  dots.className = 'dl-dots';
+  label.style.color = colors.label;
+  const labelText = append(label, 'span');
+  const dots = append(label, 'span', 'dl-dots');
   dots.setAttribute('aria-hidden', 'true');
-  dots.innerHTML = '<span>.</span><span>.</span><span>.</span>';
-  label.append(labelText, dots);
-  root.appendChild(label);
+  for (let i = 0; i < 3; i++) append(dots, 'span').textContent = '.';
 
   const applyLabel = () => {
     const text = options.label ?? '';
     const position = options.labelPosition;
     labelText.textContent = text;
-    label.style.color = colors.label;
     label.style.display = text && position !== 'none' ? '' : 'none';
     label.classList.toggle('dl-label-top', position === 'top');
   };
@@ -92,9 +88,8 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   container.appendChild(root);
 
   // ---------- Animation ----------
-  const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const reducedMotion = () =>
-    options.reducedMotion === 'auto' ? Boolean(reducedMotionQuery?.matches) : Boolean(options.reducedMotion);
+  const auto = options.reducedMotion === 'auto';
+  const reducedMotionQuery = auto ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
 
   let visible = true;
   let destroyed = false;
@@ -106,7 +101,7 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
 
   const syncPlayback = () => {
     if (destroyed) return;
-    const reduced = reducedMotion();
+    const reduced = auto ? Boolean(reducedMotionQuery?.matches) : options.reducedMotion;
     const running = !(options.paused || !visible || document.hidden || reduced);
     dots.classList.toggle('dl-static', reduced);
     dots.classList.toggle('dl-paused', !running);
@@ -143,6 +138,12 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   reducedMotionQuery?.addEventListener?.('change', syncPlayback);
   syncPlayback();
 
+  function setOption(key, value, apply) {
+    if (destroyed || options[key] === value) return;
+    options = { ...options, [key]: value };
+    apply?.();
+  }
+
   return {
     element: root,
     ...view.handle,
@@ -153,37 +154,32 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
       return appearanceModule.name;
     },
     setCount(value) {
-      const count = countOf(value);
-      if (destroyed || !view.setCount(count)) return;
-      options = { ...options, count };
-      playback.invalidate();
+      setOption('count', countOf(value), playback.invalidate);
     },
     setSpeed({ orbit, tumble } = {}) {
+      if (destroyed) return;
       options = {
         ...options,
-        ...(Number.isFinite(orbit) ? { orbitSpeed: orbit } : {}),
-        ...(Number.isFinite(tumble) ? { tumbleSpeed: tumble } : {}),
+        orbitSpeed: Number.isFinite(orbit) ? orbit : options.orbitSpeed,
+        tumbleSpeed: Number.isFinite(tumble) ? tumble : options.tumbleSpeed,
       };
     },
     setSpinAxis(spinAxis) {
-      if (destroyed || options.spinAxis === spinAxis) return;
-      options = { ...options, spinAxis };
-      playback.invalidate();
+      setOption('spinAxis', spinAxis, playback.invalidate);
     },
     setRandomness(level) {
-      options = { ...options, randomness: randomnessOf(level) };
+      setOption('randomness', randomnessOf(level));
     },
     setLabel(text, position) {
+      if (destroyed) return;
       options = { ...options, label: text, labelPosition: position ?? options.labelPosition };
       applyLabel();
     },
     pause() {
-      options = { ...options, paused: true };
-      syncPlayback();
+      setOption('paused', true, syncPlayback);
     },
     resume() {
-      options = { ...options, paused: false };
-      syncPlayback();
+      setOption('paused', false, syncPlayback);
     },
     destroy() {
       if (destroyed) return;

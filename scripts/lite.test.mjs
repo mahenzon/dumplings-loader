@@ -62,12 +62,26 @@ test('the 3D entry accepts only declared appearance names', async () => {
 });
 
 test('disabling effects skips their particles', () => {
-  const options = { ...DEFAULT_OPTIONS, bubbles: false, steam: false, ripples: false };
+  const options = { ...DEFAULT_OPTIONS, bubbles: false, steam: false, ripples: false, shadows: false };
   const motion = createMotion(options, createEffects(options.colors));
   motion.update(1.5, options);
   assert.deepEqual(motion.bubbles, []);
   assert.deepEqual(motion.steamLayers, []);
   assert.deepEqual(motion.ripples, []);
+  assert.deepEqual(motion.shadows, []);
+});
+
+test('contact shadows follow individual heights and live count changes', () => {
+  const motion = createMotion(DEFAULT_OPTIONS, createEffects(DEFAULT_OPTIONS.colors));
+  motion.dumplings[0].bobPhase = Math.PI / 2;
+  motion.dumplings[1].bobPhase = -Math.PI / 2;
+  motion.update(0, DEFAULT_OPTIONS);
+  const [high, low] = motion.shadows;
+  assert.ok(high.opacity < low.opacity && high.scale > low.scale);
+
+  motion.update(0, { ...DEFAULT_OPTIONS, count: 2 });
+  assert.equal(motion.shadows.length, 2);
+  assert.ok(motion.shadows.every((s) => Number.isFinite(s.x) && s.scale > 0));
 });
 
 test('seeded noise interpolates across both edges of the repeating tile', () => {

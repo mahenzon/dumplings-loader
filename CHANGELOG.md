@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - `three` is now an optional peer. Install it explicitly when using the default, React or Vue entry.
+- WebGL batches the dumplings and each effect layer into instanced meshes. The loader
+  handle stays the same, but the objects inside `loader.scene` have changed.
+- The loader draws fewer triangles and reuses interpolated noise rows when generating
+  realistic textures. The standalone `createDumplingGeometry()` defaults are unchanged.
 
 ### Fixed
 
@@ -20,6 +24,8 @@ All notable changes to this project are documented here. The format follows
   same count preserves the pelmeni positions.
 - Pausing or destroying a loader inside a render callback stops the animation loop.
 - An unknown `appearance` attribute now falls back to `cartoon` and keeps the element visible.
+- Each cartoon shadow now fades with its own dumpling. Destroying a realistic loader
+  releases its shadow map.
 
 ## [1.0.0] - 2026-09-25
 

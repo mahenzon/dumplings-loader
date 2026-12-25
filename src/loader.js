@@ -12,9 +12,55 @@ export function createDumplingsLoader(container, userOptions = {}) {
   return mountLoader(container, userOptions, appearance, createWebGLRenderer);
 }
 
+function instances(geometry, material, count) {
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // The animation moves inside the frame. A bounding sphere from the first pose would go stale.
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// All particles in a layer are parallel to the water. Use the built-in material's
+// RGBA vertex colours as an instanced attribute so each can fade independently.
+function createLayer(count, { texture = null, color = 0xffffff, inner, y = 0.015 }) {
+  const geometry = inner ? new THREE.RingGeometry(inner, 1, 48) : new THREE.PlaneGeometry();
+  geometry.rotateX(-Math.PI / 2);
+  const rgba = new THREE.InstancedBufferAttribute(new Float32Array(count * 4).fill(1), 4);
+  geometry.setAttribute('color', rgba.setUsage(THREE.DynamicDrawUsage));
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    color,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = instances(geometry, material, count);
+  mesh.position.y = y;
+  return mesh;
+}
+
+const transform = new THREE.Matrix4();
+
+function updateLayer(mesh, particles) {
+  const { instanceMatrix, geometry } = mesh;
+  const { color } = geometry.attributes;
+  for (let i = 0; i < particles.length; i++) {
+    const { x, z, scale, opacity } = particles[i];
+    mesh.setMatrixAt(i, transform.makeScale(scale, 1, scale).setPosition(x, 0, z));
+    color.setW(i, opacity);
+  }
+  instanceMatrix.needsUpdate = color.needsUpdate = true;
+}
+
+function disposeLayer(mesh) {
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  mesh.dispose();
+}
+
 function createWebGLRenderer(options, appearanceModule) {
   const { colors } = options;
-  // ---------- Renderer / camera ----------
   const renderer = new THREE.WebGLRenderer({
     alpha: true,
     antialias: true,
@@ -23,26 +69,11 @@ function createWebGLRenderer(options, appearanceModule) {
   renderer.setPixelRatio(
     options.pixelRatio ?? Math.min(window.devicePixelRatio || 1, 2) * (appearanceModule.pixelRatioScale ?? 1),
   );
-  renderer.setClearColor(0x000000, 0);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-
   const scene = new THREE.Scene();
-
-  // Straight top-down orthographic view. Screen right = +X, screen up = -Z.
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   camera.position.set(0, 30, 0);
   camera.up.set(0, 0, -1);
   camera.lookAt(0, 0, 0);
-
-  const fitCamera = (aspect) => {
-    const halfW = aspect >= 1 ? FRAME_RADIUS * aspect : FRAME_RADIUS;
-    const halfH = aspect >= 1 ? FRAME_RADIUS : FRAME_RADIUS / aspect;
-    camera.left = -halfW;
-    camera.right = halfW;
-    camera.top = halfH;
-    camera.bottom = -halfH;
-    camera.updateProjectionMatrix();
-  };
 
   const disposables = [];
   const track = (resource) => {
@@ -50,112 +81,90 @@ function createWebGLRenderer(options, appearanceModule) {
     return resource;
   };
 
-  const outlineMaterial = track(createOutlineMaterial(colors.outline, 0.035));
+  const outline = options.outline && track(createOutlineMaterial(colors.outline, 0.035));
   const withOutline = (mesh) => {
-    if (!options.outline) return mesh;
-    const hull = new THREE.Mesh(mesh.geometry, outlineMaterial);
+    if (!outline) return mesh;
+    const hull = new THREE.Mesh(mesh.geometry, outline);
     hull.renderOrder = -1;
     mesh.add(hull);
     return mesh;
   };
-
-  // ---------- Appearance: lights, pot, water, materials, particle tuning ----------
   const appearance = appearanceModule.create({ scene, renderer, colors, options, track, withOutline });
-
-  // ---------- Dumplings ----------
-  const dumplingsGroup = new THREE.Group();
-  scene.add(dumplingsGroup);
   const motion = createMotion(options, appearance);
-  const buildDumplings = () => {
-    dumplingsGroup.clear();
-    for (const d of motion.dumplings) {
-      const anchor = new THREE.Group();
-      const tumbler = new THREE.Group();
-      const mesh = new THREE.Mesh(appearance.dumplingGeometry, appearance.dumplingMaterial);
-      mesh.scale.setScalar(d.scale);
-      withOutline(mesh);
-      tumbler.add(mesh);
-      anchor.add(tumbler);
-      dumplingsGroup.add(anchor);
-      Object.assign(d, { anchor, tumbler, mesh });
-      if (options.shadows && appearance.shadow) {
-        d.shadow = appearance.shadow.create(d);
-        if (d.shadow) dumplingsGroup.add(d.shadow);
-      }
-    }
-  };
-  buildDumplings();
 
-  const makeSprites = ({ texture, opacity, y }, particles) => {
-    const material = track(
-      new THREE.SpriteMaterial({
-        map: texture,
-        transparent: true,
-        depthWrite: false,
-        opacity,
-        toneMapped: false,
-      }),
-    );
-    for (const p of particles) {
-      p.mesh = new THREE.Sprite(track(material.clone()));
-      p.mesh.position.y = y;
-      scene.add(p.mesh);
-    }
-  };
-  if (motion.bubbles.length) makeSprites(appearance.bubbles, motion.bubbles);
-  for (const { layer, sprites } of motion.steamLayers) makeSprites(layer, sprites);
+  const layers = [];
+  function addLayer(particles, config) {
+    if (!particles.length) return;
+    const mesh = createLayer(particles.length, config);
+    scene.add(mesh);
+    layers.push({ mesh, particles });
+  }
+  addLayer(motion.bubbles, appearance.bubbles);
+  for (const { layer, sprites } of motion.steamLayers) addLayer(sprites, layer);
+  addLayer(motion.ripples, appearance.ripples);
 
-  if (motion.ripples.length) {
-    const { color, inner } = appearance.ripples;
-    const geometry = track(new THREE.RingGeometry(inner, 1, 48));
-    for (const r of motion.ripples) {
-      const material = track(
-        new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, toneMapped: false }),
-      );
-      r.mesh = new THREE.Mesh(geometry, material);
-      r.mesh.rotation.x = -Math.PI / 2;
-      r.mesh.position.y = 0.015;
-      scene.add(r.mesh);
+  const ring = new THREE.Group();
+  scene.add(ring);
+  let dumplings, hull, shadows;
+  function clearRing() {
+    if (shadows) disposeLayer(shadows);
+    hull?.dispose();
+    dumplings?.dispose();
+    ring.clear();
+  }
+  function buildRing(count) {
+    clearRing();
+    dumplings = instances(appearance.dumplingGeometry, appearance.dumplingMaterial, count);
+    dumplings.castShadow = dumplings.receiveShadow = renderer.shadowMap.enabled;
+    ring.add(dumplings);
+    if (outline) {
+      hull = instances(dumplings.geometry, outline, 0);
+      hull.instanceMatrix = dumplings.instanceMatrix;
+      hull.count = count;
+      hull.renderOrder = -1;
+      ring.add(hull);
+    }
+    if (motion.shadows.length) {
+      shadows = createLayer(count, appearance.shadow);
+      ring.add(shadows);
     }
   }
-  const particles = [
-    ...motion.bubbles,
-    ...motion.steamLayers.flatMap(({ sprites }) => sprites),
-    ...motion.ripples,
-  ];
 
+  const pose = new THREE.Object3D();
   return {
     handle: { canvas: renderer.domElement, scene, camera, renderer },
-    setCount(count) {
-      if (!motion.setCount(count)) return false;
-      buildDumplings();
-      return true;
-    },
     update(dt, current) {
       motion.update(dt, current);
-      for (const d of motion.dumplings) {
-        d.anchor.position.set(d.x, d.lift + appearance.restHeight, d.z);
-        d.anchor.rotation.set(0, -d.angle, 0);
-        d.tumbler.rotation.set(d.spinX, 0, d.spinZ);
-        d.mesh.rotation.y = d.yaw;
-        if (d.shadow) appearance.shadow.update(d, d.lift);
+      if (dumplings?.count !== current.count) buildRing(current.count);
+      for (let i = 0; i < motion.dumplings.length; i++) {
+        const d = motion.dumplings[i];
+        pose.position.set(d.x, d.lift + appearance.restHeight, d.z);
+        pose.rotation.set(d.spinX, -d.angle, d.spinZ, 'YXZ');
+        pose.rotateY(d.yaw);
+        pose.scale.setScalar(d.scale);
+        pose.updateMatrix();
+        dumplings.setMatrixAt(i, pose.matrix);
       }
-      for (const p of particles) {
-        p.mesh.position.x = p.x;
-        p.mesh.position.z = p.z;
-        p.mesh.scale.setScalar(p.scale);
-        p.mesh.material.opacity = p.opacity;
-      }
+      dumplings.instanceMatrix.needsUpdate = true;
+      if (shadows) updateLayer(shadows, motion.shadows);
+      for (const { mesh, particles } of layers) updateLayer(mesh, particles);
     },
     render() {
       renderer.render(scene, camera);
     },
     resize(width, height) {
       renderer.setSize(width, height, false);
-      fitCamera(width / height);
+      const scale = FRAME_RADIUS / Math.min(width, height);
+      camera.right = width * scale;
+      camera.left = -camera.right;
+      camera.top = height * scale;
+      camera.bottom = -camera.top;
+      camera.updateProjectionMatrix();
     },
     destroy() {
-      disposables.forEach((d) => d.dispose?.());
+      clearRing();
+      for (const { mesh } of layers) disposeLayer(mesh);
+      for (const resource of disposables) resource.dispose();
       renderer.dispose();
     },
   };

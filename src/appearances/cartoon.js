@@ -7,15 +7,11 @@ import { createEffects } from '../cartoon.js';
 
 export { name, colors } from '../cartoon.js';
 
-export const pixelRatioScale = 1;
-
 /**
  * Cel-shaded look: flat toon dough, painted water disc, sprite contact shadows.
  * See ./realistic.js for the contract every appearance implements.
  */
-export function create({ scene, renderer, colors: c, track, withOutline }) {
-  renderer.toneMapping = THREE.NoToneMapping;
-
+export function create({ scene, options, colors: c, track, withOutline }) {
   // ---------- Lights (key from the top-left of the screen) ----------
   scene.add(new THREE.HemisphereLight(0xffffff, 0xbfb4a4, 0.9));
   scene.add(new THREE.AmbientLight(0xffffff, 0.25));
@@ -54,30 +50,21 @@ export function create({ scene, renderer, colors: c, track, withOutline }) {
   pot.add(withOutline(rimMesh));
 
   // Handle towards the bottom-right of the screen, like in the reference.
-  const handleDir = new THREE.Vector3(Math.cos(HANDLE_ANGLE), 0, Math.sin(HANDLE_ANGLE));
-  const handleGeometry = track(new THREE.CapsuleGeometry(0.36, 2.8, 8, 24));
-  const handle = new THREE.Mesh(handleGeometry, steel(c.handle, { metalness: 0.1, roughness: 0.75 }));
-  handle.rotation.order = 'YXZ';
-  handle.rotation.y = -HANDLE_ANGLE;
-  handle.rotation.z = Math.PI / 2;
-  handle.scale.set(1, 1, 0.6);
-  handle.position
-    .copy(handleDir)
-    .multiplyScalar(POT_RADIUS + 1.7)
-    .setY(0.5);
-  pot.add(withOutline(handle));
-
-  const socketGeometry = track(new THREE.CylinderGeometry(0.42, 0.42, 0.6, 24));
-  const socket = new THREE.Mesh(socketGeometry, steel(c.pot));
-  socket.rotation.order = 'YXZ';
-  socket.rotation.y = -HANDLE_ANGLE;
-  socket.rotation.z = Math.PI / 2;
-  socket.scale.set(1, 1, 0.8);
-  socket.position
-    .copy(handleDir)
-    .multiplyScalar(POT_RADIUS + 0.4)
-    .setY(0.5);
-  pot.add(withOutline(socket));
+  const addHandlePart = (geometry, material, offset, depth) => {
+    const mesh = new THREE.Mesh(track(geometry), material);
+    mesh.rotation.set(0, -HANDLE_ANGLE, Math.PI / 2, 'YXZ');
+    mesh.scale.z = depth;
+    const distance = POT_RADIUS + offset;
+    mesh.position.set(Math.cos(HANDLE_ANGLE) * distance, 0.5, Math.sin(HANDLE_ANGLE) * distance);
+    pot.add(withOutline(mesh));
+  };
+  addHandlePart(
+    new THREE.CapsuleGeometry(0.36, 2.8, 8, 24),
+    steel(c.handle, { metalness: 0.1, roughness: 0.75 }),
+    1.7,
+    0.6,
+  );
+  addHandlePart(new THREE.CylinderGeometry(0.42, 0.42, 0.6, 24), steel(c.pot), 0.4, 0.8);
 
   // ---------- Water ----------
   const waterTexture = track(createWaterTexture(c.water, c.waterEdge, c.waterHighlight));
@@ -88,36 +75,14 @@ export function create({ scene, renderer, colors: c, track, withOutline }) {
 
   // ---------- Dumplings ----------
   const gradientMap = track(createGradientMap());
-  const dumplingGeometry = track(createDumplingGeometry());
+  // Six samples per crimp are enough for the small on-screen silhouette.
+  const dumplingGeometry = track(createDumplingGeometry({ uSegments: 60, vSegments: 24 }));
   const dumplingMaterial = track(new THREE.MeshToonMaterial({ color: c.dough, gradientMap }));
 
-  const shadowTexture = track(createSoftTexture(c.shadow, { falloff: 1.6 }));
-  const shadowMaterial = track(
-    new THREE.SpriteMaterial({ map: shadowTexture, transparent: true, depthWrite: false, opacity: 0.28 }),
-  );
-
   const effects = createEffects(c);
-  effects.bubbles.texture = track(createBubbleTexture());
-  effects.steam[0].texture = track(createSoftTexture('#ffffff', { falloff: 1.3 }));
+  if (options.shadows) effects.shadow.texture = track(createSoftTexture(c.shadow, 1.6));
+  if (options.bubbles) effects.bubbles.texture = track(createBubbleTexture());
+  if (options.steam) effects.steam[0].texture = track(createSoftTexture('#ffffff', 1.3));
 
-  return {
-    ...effects,
-    restHeight: 0.08,
-    dumplingGeometry,
-    dumplingMaterial,
-    shadow: {
-      create() {
-        const sprite = new THREE.Sprite(shadowMaterial);
-        sprite.position.y = 0.02;
-        return sprite;
-      },
-      update(d, lift) {
-        // Shadow drifts away from the key light and shrinks/fades as the pelmen lifts.
-        const liftFactor = 1 + lift * 1.5;
-        d.shadow.position.set(d.anchor.position.x + 0.22, 0.02, d.anchor.position.z + 0.18);
-        d.shadow.scale.setScalar(d.scale * 3.1 * liftFactor);
-        d.shadow.material.opacity = 0.28 / liftFactor;
-      },
-    },
-  };
+  return { ...effects, restHeight: 0.08, dumplingGeometry, dumplingMaterial };
 }
