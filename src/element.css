@@ -9,8 +9,3 @@
 :host([hidden]) {
   display: none;
 }
-
-.host {
-  width: 100%;
-  height: 100%;
-}

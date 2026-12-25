@@ -138,10 +138,15 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
   reducedMotionQuery?.addEventListener?.('change', syncPlayback);
   syncPlayback();
 
-  function setOption(key, value, apply) {
-    if (destroyed || options[key] === value) return;
-    options = { ...options, [key]: value };
-    apply?.();
+  function setOptions(changes, apply) {
+    if (destroyed) return;
+    for (const key in changes) {
+      if (options[key] !== changes[key]) {
+        options = { ...options, ...changes };
+        apply?.();
+        return;
+      }
+    }
   }
 
   return {
@@ -154,32 +159,28 @@ export function mountLoader(container, userOptions, appearanceModule, createRend
       return appearanceModule.name;
     },
     setCount(value) {
-      setOption('count', countOf(value), playback.invalidate);
+      setOptions({ count: countOf(value) }, playback.invalidate);
     },
     setSpeed({ orbit, tumble } = {}) {
-      if (destroyed) return;
-      options = {
-        ...options,
+      setOptions({
         orbitSpeed: Number.isFinite(orbit) ? orbit : options.orbitSpeed,
         tumbleSpeed: Number.isFinite(tumble) ? tumble : options.tumbleSpeed,
-      };
+      });
     },
     setSpinAxis(spinAxis) {
-      setOption('spinAxis', spinAxis, playback.invalidate);
+      setOptions({ spinAxis }, playback.invalidate);
     },
     setRandomness(level) {
-      setOption('randomness', randomnessOf(level));
+      setOptions({ randomness: randomnessOf(level) });
     },
     setLabel(text, position) {
-      if (destroyed) return;
-      options = { ...options, label: text, labelPosition: position ?? options.labelPosition };
-      applyLabel();
+      setOptions({ label: text, labelPosition: position ?? options.labelPosition }, applyLabel);
     },
     pause() {
-      setOption('paused', true, syncPlayback);
+      setOptions({ paused: true }, syncPlayback);
     },
     resume() {
-      setOption('paused', false, syncPlayback);
+      setOptions({ paused: false }, syncPlayback);
     },
     destroy() {
       if (destroyed) return;

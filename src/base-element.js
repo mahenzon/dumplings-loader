@@ -3,17 +3,17 @@ import HOST_STYLE from './element.css?inline';
 
 const kebab = (key) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 const colorVars = Object.keys(DEFAULT_OPTIONS.colors).map((key) => [key, `--dumplings-${kebab(key)}`]);
-const liveKeys = [
-  'count',
-  'label',
-  'labelPosition',
-  'orbitSpeed',
-  'tumbleSpeed',
-  'spinAxis',
-  'randomness',
-  'paused',
-];
-export const liveAttributes = new Map(liveKeys.map((key) => [kebab(key), key]));
+const setters = {
+  count: (loader, value) => loader.setCount(value),
+  label: (loader, value) => loader.setLabel(value),
+  labelPosition: (loader, value) => loader.setLabel(loader.options.label, value),
+  orbitSpeed: (loader, value) => loader.setSpeed({ orbit: value }),
+  tumbleSpeed: (loader, value) => loader.setSpeed({ tumble: value }),
+  spinAxis: (loader, value) => loader.setSpinAxis(value),
+  randomness: (loader, value) => loader.setRandomness(value),
+  paused: (loader, value) => (value ? loader.pause() : loader.resume()),
+};
+export const liveAttributes = new Map(Object.keys(setters).map((key) => [kebab(key), key]));
 const mountFlags = ['outline', 'bubbles', 'steam', 'ripples', 'shadows'];
 
 // Parse initial attributes and subsequent edits identically, including removal.
@@ -41,16 +41,13 @@ export function createElementClass(createLoader, appearances = []) {
     }
 
     #loader = null;
-    #mount;
 
     constructor() {
       super();
       const shadow = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
       style.textContent = HOST_STYLE;
-      this.#mount = document.createElement('div');
-      this.#mount.className = 'host';
-      shadow.append(style, this.#mount);
+      shadow.append(style);
     }
 
     get loader() {
@@ -74,27 +71,7 @@ export function createElementClass(createLoader, appearances = []) {
         return;
       }
       const key = liveAttributes.get(name);
-      const option = parse(key, value);
-      switch (key) {
-        case 'count':
-          return loader.setCount(option);
-        case 'label':
-        case 'labelPosition':
-          return loader.setLabel(
-            parse('label', this.getAttribute('label')),
-            parse('labelPosition', this.getAttribute('label-position')),
-          );
-        case 'orbitSpeed':
-          return loader.setSpeed({ orbit: option });
-        case 'tumbleSpeed':
-          return loader.setSpeed({ tumble: option });
-        case 'spinAxis':
-          return loader.setSpinAxis(option);
-        case 'randomness':
-          return loader.setRandomness(option);
-        case 'paused':
-          return option ? loader.pause() : loader.resume();
-      }
+      setters[key](loader, parse(key, value));
     }
 
     #mountLoader() {
@@ -109,7 +86,7 @@ export function createElementClass(createLoader, appearances = []) {
       const options = { colors, appearance: resolveAppearance(this.getAttribute('appearance')) };
       for (const [name, key] of liveAttributes) options[key] = parse(key, this.getAttribute(name));
       for (const key of mountFlags) options[key] = parse(key, this.getAttribute(key));
-      this.#loader = createLoader(this.#mount, options);
+      this.#loader = createLoader(this.shadowRoot, options);
     }
   };
 }
