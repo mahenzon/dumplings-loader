@@ -7,7 +7,12 @@ import { DEFAULT_OPTIONS, createDumplingsLoader } from 'dumplings-loader/lite';
 import { createEffects } from '../src/cartoon.js';
 import { createMotion } from '../src/motion.js';
 import { createPlayback } from '../src/playback.js';
-import { createNoiseField } from '../src/procedural.js';
+import {
+  createBrothMap,
+  createDoughBumpMap,
+  createNoiseField,
+  createNoiseNormalMap,
+} from '../src/procedural.js';
 
 test('Lite imports without a DOM and bundles without peers', async (t) => {
   const entry = fileURLToPath(import.meta.resolve('dumplings-loader/lite'));
@@ -101,6 +106,21 @@ test('seeded noise interpolates across both edges of the repeating tile', () => 
   assert.equal(tile[3], Math.fround((b + a) / 2));
   assert.equal(tile[12], Math.fround((c + a) / 2));
   assert.equal(tile[15], Math.fround((a + b + c + d) / 4));
+});
+
+test('realistic maps pack opacity and height into the channels sampled by the materials', () => {
+  const size = 64;
+  const { data } = createBrothMap('#ff0000', '#0000ff', size).image;
+  const centre = 4 * (size * (size / 2) + size / 2);
+  const rim = 4 * (size / 2);
+  assert.ok(data[centre] > 240 && data[centre + 2] < 15);
+  assert.ok(data[rim + 2] > 240 && data[rim] < 120);
+  assert.ok(data[centre + 3] > 0 && data[centre + 3] < data[rim + 3]);
+  const bump = createDoughBumpMap(size).image.data;
+  assert.equal(bump.length, size * size);
+  assert.ok(bump.some((v) => v !== bump[0]));
+  const flat = createNoiseNormalMap(size, { strength: 0 }).image.data;
+  assert.deepEqual([...flat.slice(0, 4)], [128, 128, 255, 255]);
 });
 
 function frameQueue() {

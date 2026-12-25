@@ -15,8 +15,10 @@ All notable changes to this project are documented here. The format follows
 - `three` is now an optional peer. Install it explicitly when using the default, React or Vue entry.
 - WebGL batches the dumplings and each effect layer into instanced meshes. The loader
   handle stays the same, but the objects inside `loader.scene` have changed.
-- The loader draws fewer triangles and reuses interpolated noise rows when generating
-  realistic textures. The standalone `createDumplingGeometry()` defaults are unchanged.
+- The loader draws fewer triangles. Realistic mode packs broth colour and opacity into one
+  texture and scales shadow resolution with the canvas.
+- `createDumplingGeometry()` accepts `knobSegments` to adjust the detail at the pinched ends.
+  Its defaults are unchanged.
 
 ### Fixed
 

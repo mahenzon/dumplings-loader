@@ -1,5 +1,12 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat } from 'three';
-import { canvasTexture } from './textures.js';
+import {
+  Color,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RedFormat,
+  RepeatWrapping,
+  SRGBColorSpace,
+} from 'three';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -21,13 +28,14 @@ const smooth = (t) => t * t * (3 - 2 * t);
 export function createNoiseField(size, { octaves = 4, baseCells = 4, persistence = 0.5, seed = 1 } = {}) {
   const random = mulberry32(seed);
   const out = new Float32Array(size * size);
+  const maxCells = baseCells * 2 ** (octaves - 1);
+  const rows = new Float64Array(maxCells * size);
+  const lattice = new Float32Array(maxCells + 1);
   let amplitude = 1;
   let total = 0;
   for (let o = 0; o < octaves; o++) {
     const cells = baseCells * 2 ** o;
     // Interpolate each lattice row once and reuse it for every pixel row in the cell.
-    const rows = new Float64Array(cells * size);
-    const lattice = new Float32Array(cells + 1);
     for (let row = 0; row < cells; row++) {
       for (let i = 0; i < cells; i++) lattice[i] = random();
       lattice[cells] = lattice[0];
@@ -55,94 +63,84 @@ export function createNoiseField(size, { octaves = 4, baseCells = 4, persistence
   return out;
 }
 
-/** Tangent-space normal map derived from a tileable height field. Wraps, so it can be scrolled. */
+function texture(pixels, size, format) {
+  // Upload the clamped bytes directly, without copying them through a canvas.
+  const map = new DataTexture(new Uint8Array(pixels.buffer), size, size, format);
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+
+/** Tangent-space normals from wrapped differences, so the water can scroll. */
 export function createNoiseNormalMap(size = 256, { strength = 2, ...noise } = {}) {
   const height = createNoiseField(size, noise);
-  const data = new Uint8Array(size * size * 4);
-  const h = (x, y) => height[((y + size) % size) * size + ((x + size) % size)];
+  const data = new Uint8ClampedArray(size * size * 4);
+  const slope = strength * size * 0.02;
   for (let y = 0; y < size; y++) {
+    const row = y * size;
+    const prev = ((y + size - 1) % size) * size;
+    const next = ((y + 1) % size) * size;
     for (let x = 0; x < size; x++) {
-      const dx = (h(x + 1, y) - h(x - 1, y)) * strength * size * 0.02;
-      const dy = (h(x, y + 1) - h(x, y - 1)) * strength * size * 0.02;
-      const len = Math.hypot(dx, dy, 1);
-      const i = (y * size + x) * 4;
-      data[i] = Math.round((-dx / len) * 127.5 + 127.5);
-      data[i + 1] = Math.round((-dy / len) * 127.5 + 127.5);
-      data[i + 2] = Math.round((1 / len) * 127.5 + 127.5);
+      const dx = (height[row + ((x + 1) % size)] - height[row + ((x + size - 1) % size)]) * slope;
+      const dy = (height[next + x] - height[prev + x]) * slope;
+      const scale = 127.5 / Math.sqrt(dx * dx + dy * dy + 1);
+      const i = (row + x) * 4;
+      data[i] = 127.5 - dx * scale;
+      data[i + 1] = 127.5 - dy * scale;
+      data[i + 2] = 127.5 + scale;
       data[i + 3] = 255;
     }
   }
-  const texture = new DataTexture(data, size, size, RGBAFormat);
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
-  texture.magFilter = LinearFilter;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
+  const map = texture(data, size);
+  map.wrapS = map.wrapT = RepeatWrapping;
+  return map;
 }
 
-function paintNoise(ctx, size, field, alpha) {
-  const image = ctx.getImageData(0, 0, size, size);
-  const px = image.data;
-  for (let i = 0; i < size * size; i++) {
-    const v = (field[i] - 0.5) * 255 * alpha;
-    // ImageData already clamps writes to 0..255.
-    px[i * 4] += v;
-    px[i * 4 + 1] += v;
-    px[i * 4 + 2] += v;
-  }
-  ctx.putImageData(image, 0, 0);
-}
+// The original greyscale maps were sampled as sRGB. Alpha and red-only data
+// are linear, so apply the same conversion once per possible byte value.
+const grey = new Color();
+const linear = Uint8ClampedArray.from(
+  { length: 256 },
+  (_, i) => grey.setScalar(i / 255).convertSRGBToLinear().r * 255,
+);
 
-/**
- * Milky broth surface: colour map (mottled, foam creeping in from the wall) and a matching alpha
- * map (the centre stays translucent so submerged pelmeni show through, the rim is opaque foam).
- */
-export function createBrothMaps(centre, edge, { size = 512, centreAlpha = 0.58, edgeAlpha = 0.9 } = {}) {
+/** Mottled broth and its opacity share a single texture and noise sample. */
+export function createBrothMap(centre, edge, size = 256) {
   const mottle = createNoiseField(size, { octaves: 5, baseCells: 3, persistence: 0.55, seed: 7 });
-  const colorMap = canvasTexture(size, (ctx, s) => {
-    const c = s / 2;
-    const base = ctx.createRadialGradient(c, c, 0, c, c, c);
-    base.addColorStop(0, centre);
-    base.addColorStop(0.5, centre);
-    base.addColorStop(1, edge);
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, s, s);
-    paintNoise(ctx, s, mottle, 0.07);
-    // Faint foam streaks near the wall.
-    const foam = ctx.createRadialGradient(c, c, c * 0.8, c, c, c);
-    foam.addColorStop(0, '#fff0');
-    foam.addColorStop(1, 'rgba(255,255,255,0.35)');
-    ctx.fillStyle = foam;
-    ctx.fillRect(0, 0, s, s);
-  });
-  const alphaMap = canvasTexture(size, (ctx, s) => {
-    const c = s / 2;
-    const toGrey = (a) => {
-      const v = Math.round(a * 255);
-      return `rgb(${v},${v},${v})`;
-    };
-    const base = ctx.createRadialGradient(c, c, 0, c, c, c);
-    base.addColorStop(0, toGrey(centreAlpha));
-    base.addColorStop(0.7, toGrey(centreAlpha + (edgeAlpha - centreAlpha) * 0.3));
-    base.addColorStop(1, toGrey(edgeAlpha));
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, s, s);
-    paintNoise(ctx, s, mottle, 0.1);
-  });
-  return { colorMap, alphaMap };
+  const base = new Color(centre).convertLinearToSRGB().toArray();
+  const rim = new Color(edge).convertLinearToSRGB().toArray();
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const dy = (2 * y + 1) / size - 1;
+    for (let x = 0; x < size; x++) {
+      const dx = (2 * x + 1) / size - 1;
+      const r = Math.min(1, Math.sqrt(dx * dx + dy * dy));
+      const blend = Math.max(0, r * 2 - 1);
+      const foam = Math.max(0, r - 0.8) * 1.75;
+      const i = y * size + x;
+      const noise = mottle[i] - 0.5;
+      for (let k = 0; k < 3; k++) {
+        const color = base[k] + (rim[k] - base[k]) * blend + noise * 0.07;
+        data[i * 4 + k] = 255 * (color + (1 - color) * foam);
+      }
+      // Opacity rises slowly at first, then more steeply in the outer 30%.
+      const fade = r < 0.7 ? 0.3 * (r / 0.7) : 0.3 + 0.7 * ((r - 0.7) / 0.3);
+      const alpha = 0.66 + (0.92 - 0.66) * fade;
+      data[i * 4 + 3] = linear[Math.round(255 * (alpha + noise * 0.1))];
+    }
+  }
+  const map = texture(data, size);
+  map.colorSpace = SRGBColorSpace;
+  return map;
 }
 
-/** Fine-grained dough surface for a bump map. */
 export function createDoughBumpMap(size = 256) {
-  const grain = createNoiseField(size, { octaves: 4, baseCells: 12, persistence: 0.6, seed: 3 });
-  const texture = canvasTexture(size, (ctx, s) => {
-    ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, s, s);
-    paintNoise(ctx, s, grain, 0.9);
-  });
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
-  return texture;
+  const grain = createNoiseField(size, { baseCells: 12, persistence: 0.6, seed: 3 });
+  const data = new Uint8Array(grain.length);
+  for (let i = 0; i < grain.length; i++) data[i] = linear[Math.round(128 + (grain[i] - 0.5) * 255 * 0.9)];
+  const map = texture(data, size, RedFormat);
+  map.wrapS = map.wrapT = RepeatWrapping;
+  return map;
 }

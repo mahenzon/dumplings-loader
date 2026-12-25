@@ -155,6 +155,7 @@ function createWebGLRenderer(options, appearanceModule) {
     },
     resize(width, height) {
       renderer.setSize(width, height, false);
+      appearance.resize?.();
       const scale = FRAME_RADIUS / Math.min(width, height);
       camera.right = width * scale;
       camera.left = -camera.right;

@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FRAME_RADIUS, HANDLE_ANGLE, POT_RADIUS, RING_RADIUS } from '../constants.js';
 import { createDumplingGeometry } from '../dumpling-geometry.js';
-import { createBrothMaps, createDoughBumpMap, createNoiseNormalMap } from '../procedural.js';
+import { createBrothMap, createDoughBumpMap, createNoiseNormalMap } from '../procedural.js';
 import { createBubbleTexture, createSoftTexture } from '../textures.js';
 import { randomIn } from '../utils.js';
 
@@ -86,33 +86,26 @@ const WATER_NORMAL_CHUNK = /* glsl */ `
  *   bubbles               { texture, count, opacity, size, ttl, y, radius() }
  *   steam                 [{ texture, count, opacity, size, ttl, y, drift, radius() }]
  *   ripples               { color, opacity, count, inner }
- *   update(t, dt)         optional per-frame hook
+ *   update(t, dt), resize()   optional frame and sizing hooks
  */
 export function create({ scene, renderer, colors: c, options, track }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
-  if (options.shadows) {
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-  }
-
   // ---------- Environment (reflections for the steel and the water) ----------
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  const envTarget = pmrem.fromScene(room, 0.04);
+  scene.environment = track(pmrem.fromScene(room, 0.04, 0.1, 100, { size: 128 })).texture;
   room.dispose?.();
   pmrem.dispose();
-  track(envTarget);
-  scene.environment = envTarget.texture;
   scene.environmentIntensity = 0.5;
 
   // ---------- Lights ----------
   const key = new THREE.DirectionalLight(0xfff0dc, 1.4);
   key.position.set(-6, 12, -5);
   if (options.shadows) {
+    renderer.shadowMap.enabled = key.castShadow = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     track(key.shadow);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1536, 1536);
     const extent = FRAME_RADIUS + 1.6;
     Object.assign(key.shadow.camera, {
       left: -extent,
@@ -123,7 +116,6 @@ export function create({ scene, renderer, colors: c, options, track }) {
       far: 30,
     });
     key.shadow.camera.updateProjectionMatrix();
-    key.shadow.radius = 5;
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.02;
   }
@@ -211,7 +203,8 @@ export function create({ scene, renderer, colors: c, options, track }) {
         'opacity * ( 1.0 - getShadowMask() ) * (1.0 - smoothstep(uFade.x, uFade.y, length(vDlWorld.xz)))',
       )}`;
     };
-    const groundGeometry = track(new THREE.PlaneGeometry(FRAME_RADIUS * 6, FRAME_RADIUS * 6));
+    // Sample the shadow only in the visible band outside the pot.
+    const groundGeometry = track(new THREE.RingGeometry(RIM_OUTER_RADIUS - 0.1, FRAME_RADIUS, 128));
     const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = FLOOR_Y - 0.1;
@@ -220,23 +213,13 @@ export function create({ scene, renderer, colors: c, options, track }) {
   }
 
   // ---------- Water ----------
-  const { colorMap, alphaMap } = createBrothMaps(c.water, c.waterEdge, {
-    centreAlpha: 0.66,
-    edgeAlpha: 0.92,
-  });
-  track(colorMap);
-  track(alphaMap);
-  const waterNormal = track(createNoiseNormalMap(256, { strength: 1.4, octaves: 4, baseCells: 4, seed: 11 }));
   const time = { value: 0 };
   const waterMaterial = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      map: colorMap,
-      alphaMap,
+      map: track(createBrothMap(c.water, c.waterEdge)),
       transparent: true,
       roughness: 0.16,
-      metalness: 0,
-      normalMap: waterNormal,
+      normalMap: track(createNoiseNormalMap(256, { strength: 1.4, seed: 11 })),
       normalScale: new THREE.Vector2(0.36, 0.36),
       envMapIntensity: 0.9,
       specularIntensity: 0.8,
@@ -267,7 +250,7 @@ export function create({ scene, renderer, colors: c, options, track }) {
       height: 0.66,
     }),
   );
-  const bump = track(createDoughBumpMap(256));
+  const bump = track(createDoughBumpMap());
   bump.repeat.set(4, 2);
   const dumplingMaterial = track(
     new THREE.MeshPhysicalMaterial({
@@ -287,15 +270,14 @@ export function create({ scene, renderer, colors: c, options, track }) {
   // so submerged parts read as cloudy shapes under the surface.
   dumplingMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uBroth = { value: new THREE.Color(c.water).multiplyScalar(0.92) };
-    shader.uniforms.uSubmerge = { value: 0.5 };
     shader.vertexShader = `varying float vDlWorldY;\n${shader.vertexShader.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n  vDlWorldY = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;',
+      '#include <project_vertex>\n  vDlWorldY = (modelMatrix * (instanceMatrix * vec4(transformed, 1.0))).y;',
     )}`;
-    shader.fragmentShader = `varying float vDlWorldY;\nuniform vec3 uBroth;\nuniform float uSubmerge;\n${shader.fragmentShader
+    shader.fragmentShader = `varying float vDlWorldY;\nuniform vec3 uBroth;\n${shader.fragmentShader
       .replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\n  float dlDepth = smoothstep(0.0, uSubmerge, -vDlWorldY);\n  diffuseColor.rgb = mix(diffuseColor.rgb, uBroth, dlDepth * 0.9);',
+        '#include <color_fragment>\n  float dlDepth = smoothstep(0.0, 0.5, -vDlWorldY);\n  diffuseColor.rgb = mix(diffuseColor.rgb, uBroth, dlDepth * 0.9);',
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -351,6 +333,16 @@ export function create({ scene, renderer, colors: c, options, track }) {
       },
     ],
     ripples: { color: c.waterHighlight, opacity: 0.11, count: 5, inner: 0.95 },
+    resize() {
+      if (!key.castShadow) return;
+      // Size in steps to avoid reallocating on every pixel of a resize.
+      const { width, height } = renderer.domElement;
+      const side = Math.min(width, height);
+      const size = side <= 256 ? 512 : side <= 512 ? 1024 : 1536;
+      key.shadow.mapSize.setScalar(size);
+      key.shadow.map?.setSize(size, size);
+      key.shadow.radius = (5 * size) / 1536;
+    },
     update(t) {
       time.value = t;
     },
