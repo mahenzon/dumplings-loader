@@ -1,15 +1,23 @@
 import * as THREE from 'three';
-import { APPEARANCE_NAMES, getAppearance } from './appearances/index.js';
+import cartoon from './appearances/cartoon.js';
+import realistic from './appearances/realistic.js';
 import { FRAME_RADIUS } from './constants.js';
 import { createInstances } from './instances.js';
 import { DEFAULT_OPTIONS, mountLoader } from './runtime.js';
 import { createOutlineMaterial } from './toon.js';
 
-export { APPEARANCE_NAMES, DEFAULT_OPTIONS };
+const appearances = { cartoon, realistic };
+export const APPEARANCE_NAMES = Object.freeze(Object.keys(appearances));
+export { DEFAULT_OPTIONS };
 
 export function createDumplingsLoader(container, userOptions = {}) {
-  const appearance = getAppearance(userOptions.appearance ?? DEFAULT_OPTIONS.appearance);
-  return mountLoader(container, userOptions, appearance, createWebGLRenderer);
+  const name = userOptions.appearance ?? DEFAULT_OPTIONS.appearance;
+  if (!APPEARANCE_NAMES.includes(name)) {
+    throw new Error(
+      `dumplings-loader: unknown appearance "${name}" (expected ${APPEARANCE_NAMES.join(' | ')})`,
+    );
+  }
+  return mountLoader(container, userOptions, appearances[name], createWebGLRenderer);
 }
 
 function createWebGLRenderer(options, appearanceModule) {
@@ -31,18 +39,32 @@ function createWebGLRenderer(options, appearanceModule) {
     return resource;
   };
 
+  function part(geometry, material, parent = scene) {
+    const mesh = new THREE.Mesh(track(geometry), track(material));
+    mesh.castShadow = mesh.receiveShadow = renderer.shadowMap.enabled;
+    parent.add(mesh);
+    return mesh;
+  }
+  function surface(geometry, material, y = 0) {
+    const mesh = part(geometry, material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = y;
+    mesh.castShadow = false;
+  }
   const outline = options.outline && track(createOutlineMaterial(colors.outline, 0.035));
-  const context = { scene, renderer, colors, options, track, outline };
+  const context = { scene, renderer, colors, options, track, outline, part, surface };
   const appearance = appearanceModule.create(context);
+  const instances = createInstances(context, appearance);
+  const canvas = renderer.domElement;
   return {
-    handle: { canvas: renderer.domElement, scene, camera, renderer },
-    update: createInstances(context, appearance),
+    handle: { canvas, scene, camera, renderer },
+    update: instances.update,
     render() {
       renderer.render(scene, camera);
     },
     resize(width, height, ratio) {
       renderer.setDrawingBufferSize(width, height, ratio);
-      appearance.resize?.();
+      instances.resize(Math.min(canvas.width, canvas.height));
       const scale = FRAME_RADIUS / Math.min(width, height);
       camera.right = width * scale;
       camera.left = -camera.right;

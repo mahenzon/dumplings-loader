@@ -86,11 +86,11 @@ test('knob indices stay in range when the body fills a 16-bit index buffer', asy
   assert.ok(knob.every((i) => i >= 65536 && i < large.attributes.position.count));
 });
 
-test('WebGL packs each particle into four floats and only resizes the ring and shadows', () => {
+test('WebGL shares mesh detail with the outline and reuses buffers across count changes', () => {
   const scene = new Scene();
   const options = DEFAULT_OPTIONS;
   const effects = createEffects(options.colors);
-  const update = createInstances(
+  const { update, resize } = createInstances(
     {
       scene,
       options,
@@ -102,6 +102,13 @@ test('WebGL packs each particle into four floats and only resizes the ring and s
   );
   update(1.5, options);
   const [dough, outline] = scene.children.filter((mesh) => mesh.isInstancedMesh);
+  resize(193);
+  const full = dough.geometry;
+  resize(192);
+  assert.ok(dough.geometry.index.count < full.index.count);
+  assert.equal(outline.geometry, dough.geometry);
+  resize(320);
+  assert.equal(dough.geometry, full);
   const layers = scene.children.filter((mesh) => mesh.geometry.isInstancedBufferGeometry);
   assert.equal(layers.length, 4);
   for (const { geometry } of layers) {
@@ -110,7 +117,7 @@ test('WebGL packs each particle into four floats and only resizes the ring and s
   const shadow = layers.find((mesh) => mesh.position.y === effects.shadow.y).geometry;
   const bubbles = layers.find((mesh) => mesh.position.y === effects.bubbles.y).geometry.attributes.particle;
   const version = bubbles.version;
-  for (const count of [3, 20, 2]) {
+  for (const count of [3, 20, 2, 8, 9]) {
     update(0, { ...options, count });
     assert.equal(shadow.instanceCount, count);
     assert.equal(dough.count, count);
@@ -118,6 +125,16 @@ test('WebGL packs each particle into four floats and only resizes the ring and s
     assert.ok(shadow.attributes.particle.getW(count - 1) > 0);
     assert.equal(bubbles.version, version);
   }
+  const matrices = dough.instanceMatrix;
+  const particles = shadow.attributes.particle;
+  update(0, { ...options, count: 10 });
+  assert.equal(dough.instanceMatrix, matrices);
+  assert.equal(shadow.attributes.particle, particles);
+  assert.deepEqual(matrices.updateRanges, [{ start: 0, count: 10 * 16 }]);
+  assert.deepEqual(particles.updateRanges, [{ start: 0, count: 10 * 4 }]);
+  update(0, { ...options, count: matrices.count });
+  assert.deepEqual(matrices.updateRanges, []);
+  assert.deepEqual(particles.updateRanges, []);
 });
 
 test('disabling effects skips their particles', () => {

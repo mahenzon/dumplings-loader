@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FRAME_RADIUS, HANDLE_ANGLE, POT_RADIUS, RING_RADIUS } from '../constants.js';
-import { createDumplingGeometry } from '../dumpling-geometry.js';
 import { createBrothMap, createDoughBumpMap, createNoiseNormalMap } from '../procedural.js';
 import { createBubbleTexture, createSoftTexture } from '../textures.js';
 import { randomIn } from '../utils.js';
@@ -34,10 +33,7 @@ const WATER_RADIUS =
 const RIM_TUBE = 0.34;
 const RIM_CENTRE_RADIUS = POT_RADIUS + 0.12;
 const RIM_OUTER_RADIUS = RIM_CENTRE_RADIUS + RIM_TUBE;
-// The handle starts under the lip; local +x of the handle group points away from the pot.
-const HANDLE_ROOT_RADIUS = POT_RADIUS + 0.35;
-const HANDLE_Y = 0.55;
-const HANDLE_PITCH = 0.1; // rad, the grip rises slightly away from the pot
+let gripGeometry;
 
 // The two curves trace the grip's narrow waist and the flare toward the hanging hole.
 function createGripGeometry() {
@@ -67,26 +63,12 @@ const WATER_NORMAL_CHUNK = /* glsl */ `
   vec2 dlUv2 = vNormalMapUv * 5.2 - vec2(uTime * 0.021, uTime * 0.041);
   vec3 dlN1 = texture2D(normalMap, dlUv1).xyz * 2.0 - 1.0;
   vec3 dlN2 = texture2D(normalMap, dlUv2).xyz * 2.0 - 1.0;
-  vec3 mapN = normalize(vec3(dlN1.xy + dlN2.xy, dlN1.z * dlN2.z));
-  mapN.xy *= normalScale;
+  vec3 mapN = vec3((dlN1.xy + dlN2.xy) * normalScale, dlN1.z * dlN2.z);
   normal = normalize(tbn * mapN);
 #endif
 `;
 
-/**
- * Photo-real look: PBR stainless steel with an environment map, translucent milky broth with
- * animated normals, pelmeni that sink into the water and get veiled by it, real cast shadows.
- *
- * Appearance contract (shared with ./cartoon.js):
- *   restHeight            ring centre height at rest (y)
- *   dumplingGeometry / dumplingMaterial
- *   shadow                optional contact shadow layer for the cartoon pot
- *   bubbles               { texture, count, opacity, size, ttl, y, radius() }
- *   steam                 [{ texture, count, opacity, size, ttl, y, drift, radius() }]
- *   ripples               { color, opacity, count, inner }
- *   update(t, dt), resize()   optional frame and sizing hooks
- */
-function create({ scene, renderer, colors: c, options, track }) {
+function create({ scene, renderer, colors: c, options, track, part, surface }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
   // ---------- Environment (reflections for the steel and the water) ----------
@@ -105,15 +87,7 @@ function create({ scene, renderer, colors: c, options, track }) {
     renderer.shadowMap.type = THREE.PCFShadowMap;
     track(key.shadow);
     const extent = FRAME_RADIUS + 1.6;
-    Object.assign(key.shadow.camera, {
-      left: -extent,
-      right: extent,
-      top: extent,
-      bottom: -extent,
-      near: 1,
-      far: 30,
-    });
-    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.camera = new THREE.OrthographicCamera(-extent, extent, extent, -extent, 1, 30);
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.02;
   }
@@ -121,15 +95,6 @@ function create({ scene, renderer, colors: c, options, track }) {
   scene.add(new THREE.HemisphereLight(0xf2f5ff, 0x4d463f, 0.4));
 
   // ---------- Pot ----------
-  const pot = new THREE.Group();
-  scene.add(pot);
-
-  function part(geometry, material, parent = pot) {
-    const mesh = new THREE.Mesh(track(geometry), track(material));
-    mesh.castShadow = mesh.receiveShadow = key.castShadow;
-    parent.add(mesh);
-    return mesh;
-  }
   const steel = (color, extra) =>
     new THREE.MeshPhysicalMaterial({ color, metalness: 1, anisotropy: 0.55, ...extra });
 
@@ -162,9 +127,9 @@ function create({ scene, renderer, colors: c, options, track }) {
   // Local +x points along the handle, away from the pot.
   const handle = new THREE.Group();
   handle.rotation.y = -HANDLE_ANGLE;
-  handle.position.y = HANDLE_Y;
-  handle.translateX(HANDLE_ROOT_RADIUS);
-  pot.add(handle);
+  handle.position.y = 0.55;
+  handle.translateX(POT_RADIUS + 0.35);
+  scene.add(handle);
   const collar = part(
     new THREE.CylinderGeometry(0.36, 0.4, 0.5, 48).rotateZ(-Math.PI / 2),
     steel(c.pot, { roughness: 0.38, envMapIntensity: 0.7 }),
@@ -173,7 +138,7 @@ function create({ scene, renderer, colors: c, options, track }) {
   collar.scale.z = 1.15;
   collar.position.x = 0.25;
   const grip = part(
-    createGripGeometry(),
+    new THREE.BufferGeometry().copy((gripGeometry ??= createGripGeometry())),
     new THREE.MeshPhysicalMaterial({
       color: c.handle,
       roughness: 0.5,
@@ -184,45 +149,38 @@ function create({ scene, renderer, colors: c, options, track }) {
     handle,
   );
   grip.position.x = 0.45;
-  grip.rotation.z = HANDLE_PITCH;
+  grip.rotation.z = 0.1; // The grip rises slightly away from the pot.
 
   // Table: catches the pot's and the handle's shadow, fades out before the canvas edge so the
   // shadow never ends in a hard line at the frame boundary.
   if (options.shadows) {
-    const groundMaterial = track(new THREE.ShadowMaterial({ color: c.shadow, opacity: 0.32 }));
+    const groundMaterial = new THREE.ShadowMaterial({ color: c.shadow, opacity: 0.32 });
     groundMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.uFade = { value: new THREE.Vector2(RIM_OUTER_RADIUS - 0.05, FRAME_RADIUS - 0.05) };
-      shader.vertexShader = `varying vec3 vDlWorld;\n${shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\n  vDlWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      shader.vertexShader = `varying vec2 vGround;\n${shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '$&\n  vGround = position.xy;',
       )}`;
-      shader.fragmentShader = `varying vec3 vDlWorld;\nuniform vec2 uFade;\n${shader.fragmentShader.replace(
+      shader.fragmentShader = `varying vec2 vGround;\nuniform vec2 uFade;\n${shader.fragmentShader.replace(
         'opacity * ( 1.0 - getShadowMask() )',
-        'opacity * ( 1.0 - getShadowMask() ) * (1.0 - smoothstep(uFade.x, uFade.y, length(vDlWorld.xz)))',
+        '$& * (1.0 - smoothstep(uFade.x, uFade.y, length(vGround)))',
       )}`;
     };
     // Sample the shadow only in the visible band outside the pot.
-    const groundGeometry = track(new THREE.RingGeometry(RIM_OUTER_RADIUS - 0.1, FRAME_RADIUS, 128));
-    const ground = new THREE.Mesh(groundGeometry, groundMaterial);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = FLOOR_Y - 0.1;
-    ground.receiveShadow = true;
-    scene.add(ground);
+    surface(new THREE.RingGeometry(RIM_OUTER_RADIUS - 0.1, FRAME_RADIUS, 128), groundMaterial, FLOOR_Y - 0.1);
   }
 
   // ---------- Water ----------
   const time = { value: 0 };
-  const waterMaterial = track(
-    new THREE.MeshPhysicalMaterial({
-      map: track(createBrothMap(c.water, c.waterEdge)),
-      transparent: true,
-      roughness: 0.16,
-      normalMap: track(createNoiseNormalMap(256, { strength: 1.4, seed: 11 })),
-      normalScale: new THREE.Vector2(0.36, 0.36),
-      envMapIntensity: 0.9,
-      specularIntensity: 0.8,
-    }),
-  );
+  const waterMaterial = new THREE.MeshPhysicalMaterial({
+    map: track(createBrothMap(c.water, c.waterEdge)),
+    transparent: true,
+    roughness: 0.16,
+    normalMap: track(createNoiseNormalMap(256, { strength: 1.4, seed: 11 })),
+    normalScale: new THREE.Vector2(0.36, 0.36),
+    envMapIntensity: 0.9,
+    specularIntensity: 0.8,
+  });
   waterMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
     shader.fragmentShader = `uniform float uTime;\n${shader.fragmentShader.replace(
@@ -230,24 +188,9 @@ function create({ scene, renderer, colors: c, options, track }) {
       WATER_NORMAL_CHUNK,
     )}`;
   };
-  const waterGeometry = track(new THREE.CircleGeometry(WATER_RADIUS + 0.03, 160));
-  const water = new THREE.Mesh(waterGeometry, waterMaterial);
-  water.rotation.x = -Math.PI / 2;
-  water.receiveShadow = true;
-  pot.add(water);
+  surface(new THREE.CircleGeometry(WATER_RADIUS + 0.03, 160), waterMaterial);
 
   // ---------- Dumplings ----------
-  const dumplingGeometry = track(
-    createDumplingGeometry({
-      crimp: 0.09,
-      crimpWaves: 9,
-      uSegments: 72,
-      vSegments: 32,
-      knobSegments: 12,
-      tube: 0.58,
-      height: 0.66,
-    }),
-  );
   const bump = track(createDoughBumpMap());
   bump.repeat.set(4, 2);
   const dumplingMaterial = track(
@@ -270,26 +213,26 @@ function create({ scene, renderer, colors: c, options, track }) {
     shader.uniforms.uBroth = { value: new THREE.Color(c.water).multiplyScalar(0.92) };
     shader.vertexShader = `varying float vDlWorldY;\n${shader.vertexShader.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n  vDlWorldY = (modelMatrix * (instanceMatrix * vec4(transformed, 1.0))).y;',
+      '$&\n  vDlWorldY = (modelMatrix * (instanceMatrix * vec4(transformed, 1.0))).y;',
     )}`;
     shader.fragmentShader = `varying float vDlWorldY;\nuniform vec3 uBroth;\n${shader.fragmentShader
       .replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\n  float dlDepth = smoothstep(0.0, 0.5, -vDlWorldY);\n  diffuseColor.rgb = mix(diffuseColor.rgb, uBroth, dlDepth * 0.9);',
+        '$&\n  float dlDepth = smoothstep(0.0, 0.5, -vDlWorldY);\n  diffuseColor.rgb = mix(diffuseColor.rgb, uBroth, dlDepth * 0.9);',
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 1.0, dlDepth);',
+        '$&\n  roughnessFactor = mix(roughnessFactor, 1.0, dlDepth);',
       )
       .replace(
         '#include <lights_physical_fragment>',
-        '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n  material.clearcoat *= 1.0 - dlDepth;\n#endif\n#ifdef USE_SHEEN\n  material.sheenColor *= 1.0 - dlDepth;\n#endif',
+        '$&\n#ifdef USE_CLEARCOAT\n  material.clearcoat *= 1.0 - dlDepth;\n#endif\n#ifdef USE_SHEEN\n  material.sheenColor *= 1.0 - dlDepth;\n#endif',
       )}`;
   };
 
   return {
     restHeight: -0.28,
-    dumplingGeometry,
+    dough: { crimp: 0.09, crimpWaves: 9, uSegments: 72, vSegments: 32, tube: 0.58, height: 0.66 },
     dumplingMaterial,
     bubbles: {
       texture: options.bubbles && track(createBubbleTexture(true)),
@@ -331,11 +274,9 @@ function create({ scene, renderer, colors: c, options, track }) {
       },
     ],
     ripples: { color: c.waterHighlight, opacity: 0.11, count: 5, inner: 0.95 },
-    resize() {
+    resize(side) {
       if (!key.castShadow) return;
       // Size in steps to avoid reallocating on every pixel of a resize.
-      const { width, height } = renderer.domElement;
-      const side = Math.min(width, height);
       const size = side <= 256 ? 512 : side <= 512 ? 1024 : 1536;
       key.shadow.mapSize.setScalar(size);
       key.shadow.map?.setSize(size, size);

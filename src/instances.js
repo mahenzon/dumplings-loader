@@ -1,12 +1,23 @@
 import * as THREE from 'three';
+import { createDumplingGeometry } from './dumpling-geometry.js';
 import { createMotion } from './motion.js';
 
-// Reuse small buffers across count edits without uploading a large unused tail every frame.
-const needsBuffer = (capacity, count) => count > capacity || capacity > Math.max(16, 2 * count);
+const detail = {
+  small: { uSegments: 40, vSegments: 16, knobSegments: 8 },
+  full: { knobSegments: 12 },
+};
 
-function instanceBuffer(count, size) {
-  const buffer = new THREE.InstancedBufferAttribute(new Float32Array(count * size), size);
-  return buffer.setUsage(THREE.DynamicDrawUsage);
+// Grow geometrically on count edits and release oversized buffers after a large drop.
+function resizeBuffer(buffer, count, itemSize, ...owners) {
+  const capacity = buffer?.count ?? 0;
+  if (count <= capacity && capacity <= Math.max(16, 2 * count)) return buffer;
+  if (capacity) {
+    // Three.js releases the old attribute through its mesh or geometry.
+    for (const owner of owners) owner.dispose();
+  }
+  const next = count > capacity ? Math.max(count, 2 * capacity) : count;
+  const data = new Float32Array(next * itemSize);
+  return new THREE.InstancedBufferAttribute(data, itemSize).setUsage(THREE.DynamicDrawUsage);
 }
 
 // Particles lie flat on the water. One vec4 carries X, Z, scale and opacity.
@@ -20,24 +31,27 @@ function particleShader(shader) {
     varying + shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.a *= vOpacity;');
 }
 
+function upload(buffer, count) {
+  // Only the latest prefix matters, even when a hidden mesh skipped a render.
+  if (buffer.updateRanges.length) buffer.clearUpdateRanges();
+  if (count < buffer.count) buffer.addUpdateRange(0, count * buffer.itemSize);
+  buffer.needsUpdate = true;
+}
+
 function updateLayer(geometry, particles, dt) {
   const count = particles.length;
-  // Only contact shadows can change size during a paused edit.
-  if (!dt && geometry.instanceCount === count) return;
   if (geometry.instanceCount !== count) {
-    const capacity = geometry.attributes.particle?.count ?? 0;
-    if (needsBuffer(capacity, count)) {
-      if (capacity) geometry.dispose();
-      geometry.setAttribute('particle', instanceBuffer(count, 4));
-    }
+    const buffer = resizeBuffer(geometry.attributes.particle, count, 4, geometry);
+    geometry.setAttribute('particle', buffer);
     geometry.instanceCount = count;
-  }
+  } else if (!dt) return;
+
   const { particle } = geometry.attributes;
   for (let i = 0; i < count; i++) {
     const { x, z, scale, opacity } = particles[i];
     particle.setXYZW(i, x, z, scale, opacity);
   }
-  particle.needsUpdate = true;
+  upload(particle, count);
 }
 
 export function createInstances({ options, scene, renderer, track, outline }, appearance) {
@@ -63,44 +77,51 @@ export function createInstances({ options, scene, renderer, track, outline }, ap
   addLayer(motion.ripples, appearance.ripples);
   addLayer(motion.shadows, appearance.shadow);
 
-  const ring = [];
-  function addRing(material) {
-    const mesh = track(new THREE.InstancedMesh(appearance.dumplingGeometry, material, 0));
+  const materials = [appearance.dumplingMaterial];
+  if (outline) materials.push(outline);
+  const ring = materials.map((material) => {
+    const mesh = track(new THREE.InstancedMesh(undefined, material, 0));
     mesh.frustumCulled = false;
-    ring.push(mesh);
     scene.add(mesh);
     return mesh;
-  }
-  const dumplings = addRing(appearance.dumplingMaterial);
+  });
+  const [dumplings, hull] = ring;
   dumplings.castShadow = dumplings.receiveShadow = renderer.shadowMap.enabled;
-  if (outline) addRing(outline).renderOrder = -1;
-
-  function resizeRing(count) {
-    // Keep meshes and materials across count edits. Release old GPU buffers before replacing them.
-    const capacity = dumplings.instanceMatrix.count;
-    const reallocate = needsBuffer(capacity, count);
-    const matrices = reallocate ? instanceBuffer(count, 16) : dumplings.instanceMatrix;
-    for (const mesh of ring) {
-      if (reallocate && capacity) mesh.dispose();
-      mesh.instanceMatrix = matrices;
-      mesh.count = count;
-    }
-  }
+  if (hull) hull.renderOrder = -1;
 
   const pose = new THREE.Matrix4();
   const yaw = new THREE.Matrix4();
   const rotation = new THREE.Euler();
   const size = new THREE.Vector3();
-  return (dt, current) => {
+  function update(dt, current) {
     motion.update(dt, current);
-    if (dumplings.count !== current.count) resizeRing(current.count);
-    for (let i = 0; i < motion.dumplings.length; i++) {
+    const { count } = current;
+    if (dumplings.count !== count) {
+      const matrices = resizeBuffer(dumplings.instanceMatrix, count, 16, ...ring);
+      for (const mesh of ring) {
+        mesh.instanceMatrix = matrices;
+        mesh.count = count;
+      }
+    }
+    for (let i = 0; i < count; i++) {
       const d = motion.dumplings[i];
       pose.makeRotationFromEuler(rotation.set(d.spinX, -d.angle, d.spinZ, 'YXZ'));
       pose.multiply(yaw.makeRotationY(d.yaw)).scale(size.setScalar(d.scale));
       dumplings.setMatrixAt(i, pose.setPosition(d.x, d.lift + appearance.restHeight, d.z));
     }
-    dumplings.instanceMatrix.needsUpdate = true;
+    upload(dumplings.instanceMatrix, count);
     for (const { geometry, particles } of layers) updateLayer(geometry, particles, dt);
-  };
+  }
+
+  // At 192 device pixels each dumpling spans at most ~40 pixels. Build only
+  // the detail levels used by this loader and share them with the outline.
+  const geometries = {};
+  function resize(side) {
+    const level = side <= 192 ? 'small' : 'full';
+    geometries[level] ??= track(createDumplingGeometry({ ...appearance.dough, ...detail[level] }));
+    for (const mesh of ring) mesh.geometry = geometries[level];
+    appearance.resize?.(side);
+  }
+
+  return { update, resize };
 }

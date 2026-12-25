@@ -312,8 +312,9 @@ namespace) add a reference in any `.d.ts` of your project:
   smooth, low-frequency random drift per pelmen; it never jumps and is eased in when changed live.
 - Pixel ratio capped at 2 (the realistic look renders at 0.7x of that for a soft-focus feel).
   Override with the `pixelRatio` option.
-- Everything is procedural: no textures or models to load; the realistic look generates its noise
-  maps and environment map on mount.
+- WebGL uses a simpler mesh when the shorter canvas side is at most 192 device pixels.
+- All models and textures are procedural. Realistic loaders generate their noise maps and
+  environment map on mount.
 
 ## Development
 
