@@ -7,6 +7,7 @@ export default defineConfig({
     lib: {
       entry: {
         'dumplings-loader': 'src/index.js',
+        'dumplings-loader.lite': 'src/lite.js',
         'dumplings-loader.react': 'src/react.js',
         'dumplings-loader.vue': 'src/vue.js',
       },

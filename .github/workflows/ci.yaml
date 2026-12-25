@@ -27,5 +27,8 @@ jobs:
       - name: Build library bundles
         run: npm run build
 
+      - name: Check Lite bundle and motion
+        run: npm test
+
       - name: Build demo site
         run: npm run build:site

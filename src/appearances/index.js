@@ -6,11 +6,10 @@ const APPEARANCES = { cartoon, realistic };
 export const APPEARANCE_NAMES = Object.freeze(Object.keys(APPEARANCES));
 
 export function getAppearance(name) {
-  const appearance = APPEARANCES[name];
-  if (!appearance) {
+  if (!APPEARANCE_NAMES.includes(name)) {
     throw new Error(
       `dumplings-loader: unknown appearance "${name}" (expected ${APPEARANCE_NAMES.join(' | ')})`,
     );
   }
-  return appearance;
+  return APPEARANCES[name];
 }

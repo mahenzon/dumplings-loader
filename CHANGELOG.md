@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `dumplings-loader/lite` exports a Canvas 2D cartoon loader, the `<dumplings-loader-lite>`
+  Web Component and TypeScript declarations. The demo supports `?lite` for a Canvas-only start.
+
+### Changed
+
+- `three` is now an optional peer. Install it explicitly when using the default, React or Vue entry.
+
+### Fixed
+
+- Count and spin-axis edits now appear on paused and reduced-motion loaders. Reapplying the
+  same count preserves the pelmeni positions.
+- Pausing or destroying a loader inside a render callback stops the animation loop.
+- An unknown `appearance` attribute now falls back to `cartoon` and keeps the element visible.
+
 ## [1.0.0] - 2026-09-25
 
 First public release.

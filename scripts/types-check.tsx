@@ -7,6 +7,22 @@ import {
   DumplingsLoaderElement,
 } from 'dumplings-loader';
 import { DumplingsLoader } from 'dumplings-loader/react';
+import { createDumplingsLoader as createLite } from 'dumplings-loader/lite';
+
+const lite = createLite(document.body, {
+  count: 4,
+  spinAxis: 'mixed',
+  reducedMotion: 'auto',
+  colors: { dough: '#ffe' },
+});
+const cartoon: 'cartoon' = lite.appearance;
+lite.setLabel(cartoon);
+lite.setSpeed({ orbit: -0.5 });
+document.createElement('dumplings-loader-lite').loader?.setCount(5);
+// @ts-expect-error Lite has no WebGL renderer.
+lite.renderer;
+// @ts-expect-error The realistic appearance requires the full entry.
+createLite(document.body, { appearance: 'realistic' });
 
 const loader = createDumplingsLoader(document.body, {
   appearance: 'realistic',

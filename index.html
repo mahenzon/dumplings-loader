@@ -33,8 +33,10 @@
         padding: 24px;
       }
 
-      dumplings-loader {
+      dumplings-loader,
+      dumplings-loader-lite {
         width: min(80vw, 420px);
+        aspect-ratio: 1;
       }
 
       .controls {
@@ -71,7 +73,7 @@
       }
 
       .tiny {
-        width: 120px;
+        width: min(25vw, 120px);
 
         --dumplings-water: #f3dde2;
         --dumplings-water-edge: #d8b9c2;
@@ -108,6 +110,7 @@
           <select id="appearance">
             <option value="realistic">realistic</option>
             <option value="cartoon">cartoon</option>
+            <option value="lite">Lite (Canvas 2D)</option>
           </select>
         </label>
         <span class="control">
@@ -148,10 +151,36 @@
     </main>
 
     <script type="module">
-      import './src/index.js';
-      const el = document.getElementById('main');
+      // Separate functions keep Vite's preloads local to the selected renderer.
+      const load = {
+        'dumplings-loader': () => import('./src/index.js'),
+        'dumplings-loader-lite': () => import('./src/lite.js'),
+      };
+      const look = document.getElementById('appearance');
+      if (new URLSearchParams(location.search).has('lite')) look.value = 'lite';
+      let el = document.getElementById('main');
+      function showLook() {
+        const lite = look.value === 'lite';
+        const tag = lite ? 'dumplings-loader-lite' : 'dumplings-loader';
+        if (el.localName === tag) {
+          if (!lite) el.setAttribute('appearance', look.value);
+        } else {
+          for (const old of document.querySelectorAll(el.localName)) {
+            const next = document.createElement(tag);
+            for (const { name, value } of old.attributes) {
+              if (name !== 'appearance') next.setAttribute(name, value);
+            }
+            if (!lite && old === el) next.setAttribute('appearance', look.value);
+            if (!lite && old.classList.contains('tiny-real')) next.setAttribute('appearance', 'realistic');
+            old.replaceWith(next);
+          }
+          el = document.getElementById('main');
+        }
+        load[tag]();
+      }
+      showLook();
       const bind = (id, fn) => document.getElementById(id).addEventListener('input', (e) => fn(e.target));
-      bind('appearance', (i) => el.setAttribute('appearance', i.value));
+      bind('appearance', showLook);
       bind('count', (i) => {
         el.setAttribute('count', i.value);
         document.getElementById('countOut').value = i.value;

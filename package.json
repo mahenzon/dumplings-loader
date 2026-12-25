@@ -1,7 +1,7 @@
 {
   "name": "dumplings-loader",
   "version": "1.0.0",
-  "description": "Three.js loading indicator: pelmeni tumbling in a boiling pot, cartoon or realistic look. Ships as a Web Component + plain JS API.",
+  "description": "Pelmeni tumbling in a boiling pot. A Three.js or Canvas 2D loading indicator with a Web Component and a plain JS API.",
   "type": "module",
   "main": "./dist/dumplings-loader.js",
   "module": "./dist/dumplings-loader.js",
@@ -12,6 +12,10 @@
     ".": {
       "types": "./types/index.d.ts",
       "default": "./dist/dumplings-loader.js"
+    },
+    "./lite": {
+      "types": "./types/lite.d.ts",
+      "default": "./dist/dumplings-loader.lite.js"
     },
     "./react": {
       "types": "./types/react.d.ts",
@@ -40,13 +44,16 @@
   ],
   "sideEffects": [
     "./src/index.js",
+    "./src/lite.js",
     "./dist/dumplings-loader.js",
+    "./dist/dumplings-loader.lite.js",
     "./dist/dumplings-loader.standalone.js",
     "./dist/dumplings-loader.standalone.iife.js"
   ],
   "scripts": {
     "dev": "vite",
     "build": "vite build && vite build --config vite.standalone.config.js",
+    "test": "node --test scripts/lite.test.mjs",
     "build:site": "vite build --config vite.site.config.js",
     "preview:site": "vite preview --config vite.site.config.js",
     "lint": "npm run lint:js && npm run lint:css && npm run lint:html && npm run lint:types && npm run format:check",
@@ -63,6 +70,7 @@
   "keywords": [
     "three",
     "threejs",
+    "canvas",
     "loader",
     "spinner",
     "web-component",
@@ -87,6 +95,9 @@
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "three": {
       "optional": true
     },
     "vue": {

@@ -70,9 +70,11 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dl-dots span {
-    animation: none;
-    opacity: 1;
-  }
+.dl-dots.dl-paused span {
+  animation-play-state: paused;
+}
+
+.dl-dots.dl-static span {
+  animation: none;
+  opacity: 1;
 }

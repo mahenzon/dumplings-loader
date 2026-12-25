@@ -4,8 +4,8 @@
 [![npm](https://img.shields.io/npm/v/dumplings-loader)](https://www.npmjs.com/package/dumplings-loader)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Loading indicator built with [Three.js](https://threejs.org): pelmeni tumbling in a boiling pot,
-seen straight from above. One tag, two looks, works in any stack.
+Pelmeni tumble in a boiling pot, seen straight from above. Choose the [Canvas 2D Lite entry](#canvas-2d-lite)
+for a small cartoon loader or the default [Three.js](https://threejs.org) entry for 3D rendering.
 
 <p align="center">
   <a href="https://mahenzon.github.io/dumplings-loader/">
@@ -24,9 +24,48 @@ seen straight from above. One tag, two looks, works in any stack.
 Both looks share the same physics and options. Ships as a framework-agnostic **Web Component**
 (`<dumplings-loader>`), a plain **JS API** and a **React wrapper**. Works in static HTML, React,
 Vue, Angular, Svelte, Next.js / Nuxt (SSR-safe). Fully procedural: nothing to download at runtime.
-~11 KB gzipped on top of Three.js.
+Lite uses the same motion and controls with a simpler drawing of the dough, pot and lighting.
 
 ## Quick start
+
+### Canvas 2D Lite
+
+```bash
+npm install dumplings-loader
+```
+
+Import only the Lite entry to keep Three.js and WebGL out of your app. It registers a separate
+Web Component so you can also use both renderers on the same page.
+
+```js
+import 'dumplings-loader/lite';
+```
+
+```html
+<dumplings-loader-lite count="5" label="Cooking" style="width: 180px"></dumplings-loader-lite>
+```
+
+For the [plain JS API](#plain-js-api), use the same import path and give the container a size.
+
+```js
+import { createDumplingsLoader } from 'dumplings-loader/lite';
+
+const loader = createDumplingsLoader(document.getElementById('spinner'), {
+  label: 'Cooking',
+  colors: { water: '#dcefe3' },
+});
+loader.setSpeed({ orbit: 0.5, tumble: 2 });
+// When loading finishes, call loader.destroy().
+```
+
+Lite supports the [options](#options) and CSS colours below, including count, spin axis, randomness,
+shadows, steam, bubbles and ripples. It honours reduced motion and pauses off-screen or in a hidden
+tab. Its only appearance is `cartoon`. The handle exposes `canvas` and the live controls. For
+`realistic`, 3D geometry, `scene`, `camera` or `renderer`, use the default entry.
+
+Lite ships as an ES module with its own TypeScript declarations. Neither `three` nor `@types/three`
+is needed for Lite. The React and Vue wrappers and the standalone bundles use the full renderer.
+The Lite entry and shared code together are about 7 KiB gzipped before bundling by your app.
 
 ### Static page, no build step
 
@@ -53,7 +92,8 @@ npm install dumplings-loader three
 import 'dumplings-loader'; // registers <dumplings-loader>
 ```
 
-`three` is a peer dependency (>= 0.160); your bundler tree-shakes it.
+`three` (>= 0.160) is an optional peer so Lite can be installed on its own. Install it explicitly
+for the default, React and Vue entries.
 
 ## Frameworks
 
@@ -179,6 +219,10 @@ Attributes of `<dumplings-loader>` (the JS API takes the same options in camelCa
 | `outline`                                   | `false`   | Thin ink outline around meshes (read once on mount).                                          |
 | `bubbles` / `steam` / `ripples` / `shadows` | `true`    | Set to `"false"` to disable a layer (read once on mount).                                     |
 
+The 3D element falls back to `cartoon` for an unknown `appearance` attribute. The JS API throws
+for an unsupported appearance. Both renderers round `count` to a whole number with a minimum
+of one and clamp `randomness` to the range 0–1.
+
 Size it with CSS. The host defaults to `display: inline-block; width: 320px; aspect-ratio: 1`.
 
 Colours are CSS custom properties, read once on mount: `--dumplings-dough`, `--dumplings-water`,
@@ -237,7 +281,7 @@ does this for you when the attribute changes). `APPEARANCE_NAMES` lists the avai
 
 ## TypeScript
 
-Declarations ship with the package for `dumplings-loader`, `dumplings-loader/react` and
+Declarations ship with the package for `dumplings-loader`, `dumplings-loader/lite`, `dumplings-loader/react` and
 `dumplings-loader/vue` (the last one also types the raw tag in `.vue` templates). To type
 the raw `<dumplings-loader>` tag outside React (Preact, Solid, React <= 18 with the global `JSX`
 namespace) add a reference in any `.d.ts` of your project:
@@ -251,6 +295,7 @@ namespace) add a reference in any `.d.ts` of your project:
 | Import                                                                | What                                                                       |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `dumplings-loader`                                                    | ES module, `three` external (peer). Registers the element.                 |
+| `dumplings-loader/lite`                                               | Canvas 2D, no peers. Registers `<dumplings-loader-lite>`.                  |
 | `dumplings-loader/react`                                              | React component wrapper (`react` optional peer).                           |
 | `dumplings-loader/vue`                                                | Vue 3 component wrapper + template typing (`vue` optional peer).           |
 | `dumplings-loader/standalone`                                         | ES module with Three.js bundled.                                           |
@@ -262,6 +307,7 @@ namespace) add a reference in any `.d.ts` of your project:
 - Renders on a transparent canvas, so it sits on any background.
 - Pauses automatically when off-screen or when the tab is hidden.
 - Honours `prefers-reduced-motion` (renders one static frame). Override with `reducedMotion: false`.
+- Count and spin-axis changes update the still frame while paused or in reduced-motion mode.
 - Motion is deterministic by default (only the initial phases are random). `randomness` adds a
   smooth, low-frequency random drift per pelmen; it never jumps and is eased in when changed live.
 - Pixel ratio capped at 2 (the realistic look renders at 0.7x of that for a soft-focus feel).
@@ -273,9 +319,10 @@ namespace) add a reference in any `.d.ts` of your project:
 
 ```bash
 npm install
-npm run dev           # demo at http://localhost:5173; /examples/{react,vue}.html test the wrappers
-npm run build         # dist/ (lib + react entry + standalone builds)
-npm run build:site    # site/ (demo for GitHub Pages; set BASE_PATH=/<repo>/ for project pages)
+npm run dev           # demo at http://localhost:5173/ or /?lite to start with Canvas 2D only
+npm run build         # dist/ (3D, Lite, React, Vue and standalone builds)
+npm test              # after building, check Lite imports, gzip size and animation
+npm run build:site    # after building, copy dist/ into the demo site. Set BASE_PATH=/<repo>/ for project pages
 npm run preview:site  # serve site/ locally
 npm run lint          # ESLint + Stylelint + html-validate + tsc/vue-tsc (types) + Prettier check
 npm run format        # Prettier write
