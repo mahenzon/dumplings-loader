@@ -1,23 +1,5 @@
 import { defineComponent, h } from 'vue';
-import { defineDumplingsLoader } from './element.js';
-
-// camelCase prop → attribute of <dumplings-loader>. class / style / id / data-* fall through as attrs.
-const ATTRIBUTES = {
-  appearance: 'appearance',
-  count: 'count',
-  label: 'label',
-  labelPosition: 'label-position',
-  orbitSpeed: 'orbit-speed',
-  tumbleSpeed: 'tumble-speed',
-  spinAxis: 'spin-axis',
-  randomness: 'randomness',
-  paused: 'paused',
-  outline: 'outline',
-  bubbles: 'bubbles',
-  steam: 'steam',
-  ripples: 'ripples',
-  shadows: 'shadows',
-};
+import { defineDumplingsLoader, toAttributes } from './element.js';
 
 /**
  * Vue 3 wrapper around <dumplings-loader>: camelCase props, works in templates without
@@ -47,14 +29,6 @@ export const DumplingsLoader = defineComponent({
   },
   setup(props) {
     defineDumplingsLoader();
-    return () => {
-      const attributes = {};
-      for (const [key, value] of Object.entries(props)) {
-        if (value == null) continue;
-        // Booleans become "true" / "false" strings: the element reads "false" as off.
-        attributes[ATTRIBUTES[key]] = typeof value === 'boolean' ? String(value) : value;
-      }
-      return h('dumplings-loader', attributes);
-    };
+    return () => h('dumplings-loader', toAttributes(props));
   },
 });

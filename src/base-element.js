@@ -1,39 +1,33 @@
 import { DEFAULT_OPTIONS } from './runtime.js';
 import HOST_STYLE from './element.css?inline';
 
-const CSS_COLOR_VARS = {
-  dough: '--dumplings-dough',
-  doughShade: '--dumplings-dough-shade',
-  water: '--dumplings-water',
-  waterHighlight: '--dumplings-water-highlight',
-  pot: '--dumplings-pot',
-  potInside: '--dumplings-pot-inside',
-  handle: '--dumplings-handle',
-  shadow: '--dumplings-shadow',
-  waterEdge: '--dumplings-water-edge',
-  outline: '--dumplings-outline',
-  label: '--dumplings-label',
-};
+const kebab = (key) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+const colorVars = Object.keys(DEFAULT_OPTIONS.colors).map((key) => [key, `--dumplings-${kebab(key)}`]);
+const liveKeys = [
+  'count',
+  'label',
+  'labelPosition',
+  'orbitSpeed',
+  'tumbleSpeed',
+  'spinAxis',
+  'randomness',
+  'paused',
+];
+export const liveAttributes = new Map(liveKeys.map((key) => [kebab(key), key]));
+const mountFlags = ['outline', 'bubbles', 'steam', 'ripples', 'shadows'];
 
-const num = (value, fallback) => {
-  const n = parseFloat(value);
-  return Number.isFinite(n) ? n : fallback;
-};
-
-const flag = (element, name, fallback) => {
-  if (!element.hasAttribute(name)) return fallback;
-  const value = element.getAttribute(name);
-  return !(value === 'false' || value === '0' || value === 'off');
-};
-
-// Numeric attribute that also works as a flag: bare / "true" / "on" → 1, "false" / "off" → 0.
-const level = (element, name, fallback) => {
-  if (!element.hasAttribute(name)) return fallback;
-  const value = element.getAttribute(name).trim();
-  if (value === '' || value === 'true' || value === 'on') return 1;
-  if (value === 'false' || value === 'off') return 0;
-  return Math.max(0, num(value, fallback));
-};
+// Parse initial attributes and subsequent edits identically, including removal.
+function parse(key, value) {
+  const fallback = DEFAULT_OPTIONS[key];
+  if (value == null) return fallback;
+  if (typeof fallback === 'boolean') return !['false', '0', 'off'].includes(value);
+  if (typeof fallback === 'number') {
+    if (key === 'randomness' && ['', 'true', 'on'].includes(value.trim())) return 1;
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  return key === 'label' ? value : value || fallback;
+}
 
 // `extends HTMLElement` is evaluated at import time, which would throw during SSR (Next.js, Nuxt).
 const Base = typeof HTMLElement === 'undefined' ? class {} : HTMLElement;
@@ -43,21 +37,11 @@ export function createElementClass(createLoader, appearances = []) {
 
   return class DumplingsLoaderElement extends Base {
     static get observedAttributes() {
-      return [
-        ...(appearances.length ? ['appearance'] : []),
-        'count',
-        'label',
-        'label-position',
-        'orbit-speed',
-        'tumble-speed',
-        'spin-axis',
-        'randomness',
-        'paused',
-      ];
+      return [...(appearances.length ? ['appearance'] : []), ...liveAttributes.keys()];
     }
 
     #loader = null;
-    #mount = null;
+    #mount;
 
     constructor() {
       super();
@@ -69,9 +53,12 @@ export function createElementClass(createLoader, appearances = []) {
       shadow.append(style, this.#mount);
     }
 
+    get loader() {
+      return this.#loader;
+    }
+
     connectedCallback() {
-      if (this.#loader) return;
-      this.#mountLoader();
+      if (!this.#loader) this.#mountLoader();
     }
 
     disconnectedCallback() {
@@ -79,77 +66,50 @@ export function createElementClass(createLoader, appearances = []) {
       this.#loader = null;
     }
 
-    attributeChangedCallback(name, _old, value) {
+    attributeChangedCallback(name, old, value) {
       const loader = this.#loader;
-      if (!loader) return;
-      switch (name) {
-        case 'appearance':
-          if (resolveAppearance(value) !== loader.appearance) this.#mountLoader();
-          break;
-        case 'count':
-          loader.setCount(num(value, DEFAULT_OPTIONS.count));
-          break;
-        case 'label':
-        case 'label-position':
-          loader.setLabel(
-            this.getAttribute('label') ?? DEFAULT_OPTIONS.label,
-            this.getAttribute('label-position') || DEFAULT_OPTIONS.labelPosition,
-          );
-          break;
-        case 'orbit-speed':
-          loader.setSpeed({ orbit: num(value, DEFAULT_OPTIONS.orbitSpeed) });
-          break;
-        case 'tumble-speed':
-          loader.setSpeed({ tumble: num(value, DEFAULT_OPTIONS.tumbleSpeed) });
-          break;
-        case 'spin-axis':
-          loader.setSpinAxis(value || DEFAULT_OPTIONS.spinAxis);
-          break;
-        case 'randomness':
-          loader.setRandomness(level(this, 'randomness', DEFAULT_OPTIONS.randomness));
-          break;
-        case 'paused':
-          if (flag(this, 'paused', false)) loader.pause();
-          else loader.resume();
-          break;
-        default:
+      if (!loader || old === value) return;
+      if (name === 'appearance') {
+        if (resolveAppearance(value) !== loader.appearance) this.#mountLoader();
+        return;
       }
-    }
-
-    /** Underlying loader handle. */
-    get loader() {
-      return this.#loader;
+      const key = liveAttributes.get(name);
+      const option = parse(key, value);
+      switch (key) {
+        case 'count':
+          return loader.setCount(option);
+        case 'label':
+        case 'labelPosition':
+          return loader.setLabel(
+            parse('label', this.getAttribute('label')),
+            parse('labelPosition', this.getAttribute('label-position')),
+          );
+        case 'orbitSpeed':
+          return loader.setSpeed({ orbit: option });
+        case 'tumbleSpeed':
+          return loader.setSpeed({ tumble: option });
+        case 'spinAxis':
+          return loader.setSpinAxis(option);
+        case 'randomness':
+          return loader.setRandomness(option);
+        case 'paused':
+          return option ? loader.pause() : loader.resume();
+      }
     }
 
     #mountLoader() {
       this.#loader?.destroy();
-      this.#loader = createLoader(this.#mount, this.#readOptions());
-    }
-
-    #readOptions() {
+      this.#loader = null;
       const computed = getComputedStyle(this);
       const colors = {};
-      for (const [key, cssVar] of Object.entries(CSS_COLOR_VARS)) {
+      for (const [key, cssVar] of colorVars) {
         const value = computed.getPropertyValue(cssVar).trim();
         if (value) colors[key] = value;
       }
-      return {
-        appearance: resolveAppearance(this.getAttribute('appearance')),
-        paused: flag(this, 'paused', false),
-        count: num(this.getAttribute('count'), DEFAULT_OPTIONS.count),
-        label: this.hasAttribute('label') ? this.getAttribute('label') : DEFAULT_OPTIONS.label,
-        labelPosition: this.getAttribute('label-position') || DEFAULT_OPTIONS.labelPosition,
-        orbitSpeed: num(this.getAttribute('orbit-speed'), DEFAULT_OPTIONS.orbitSpeed),
-        tumbleSpeed: num(this.getAttribute('tumble-speed'), DEFAULT_OPTIONS.tumbleSpeed),
-        spinAxis: this.getAttribute('spin-axis') || DEFAULT_OPTIONS.spinAxis,
-        randomness: level(this, 'randomness', DEFAULT_OPTIONS.randomness),
-        outline: flag(this, 'outline', DEFAULT_OPTIONS.outline),
-        bubbles: flag(this, 'bubbles', DEFAULT_OPTIONS.bubbles),
-        steam: flag(this, 'steam', DEFAULT_OPTIONS.steam),
-        ripples: flag(this, 'ripples', DEFAULT_OPTIONS.ripples),
-        shadows: flag(this, 'shadows', DEFAULT_OPTIONS.shadows),
-        colors,
-      };
+      const options = { colors, appearance: resolveAppearance(this.getAttribute('appearance')) };
+      for (const [name, key] of liveAttributes) options[key] = parse(key, this.getAttribute(name));
+      for (const key of mountFlags) options[key] = parse(key, this.getAttribute(key));
+      this.#loader = createLoader(this.#mount, options);
     }
   };
 }
