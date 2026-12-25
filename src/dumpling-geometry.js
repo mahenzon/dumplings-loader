@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, SphereGeometry, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, SphereGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -25,6 +25,15 @@ export function createDumplingGeometry({
   const uvs = [];
   const indices = [];
   const half = arc / 2;
+  // Every section uses the same profile, only the taper and crimp vary along the arc.
+  const profile = Array.from({ length: vSegments }, (_, j) => {
+    const v = j / vSegments;
+    const c = Math.cos(v * Math.PI * 2);
+    const s = Math.sin(v * Math.PI * 2);
+    const outer = ((1 + c) / 2) ** 3;
+    const lip = ((1 + c) / 2) ** 8;
+    return { v, c, s, outer, lip, pinch: 1 - 0.78 * outer };
+  });
 
   for (let i = 0; i <= uSegments; i++) {
     const t = i / uSegments;
@@ -35,28 +44,20 @@ export function createDumplingGeometry({
     const cap = Math.sqrt(Math.min(1, Math.min(t, 1 - t) / 0.05));
     const taper = (0.22 + 0.78 * belly) * cap;
 
-    const cx = ringRadius * Math.cos(theta);
-    const cz = ringRadius * Math.sin(theta);
     const rx = Math.cos(theta);
     const rz = Math.sin(theta);
+    const cx = ringRadius * rx;
+    const cz = ringRadius * rz;
 
     const wave = 0.6 + 0.4 * Math.sin(theta * crimpWaves);
     const lipTilt = Math.sin(theta * crimpWaves + 1.2);
 
-    for (let j = 0; j < vSegments; j++) {
-      const phi = (j / vSegments) * Math.PI * 2;
-      const c = Math.cos(phi);
-      const s = Math.sin(phi);
-
-      const outer = Math.pow((1 + c) / 2, 3); // 1 on the seam side, 0 on the fold side
-      const lip = Math.pow((1 + c) / 2, 8); // sharp mask for the crimped lip
-      const pinch = 1 - 0.78 * outer; // flatten towards the seam
-
+    for (const { v, c, s, outer, lip, pinch } of profile) {
       const radial = tube * taper * c * (1 + 0.25 * outer) + crimp * lip * wave * cap;
       const vertical = height * taper * s * pinch + crimp * 0.6 * lip * lipTilt * taper;
 
       positions.push(cx + radial * rx, vertical, cz + radial * rz);
-      uvs.push(t, j / vSegments);
+      uvs.push(t, v);
     }
   }
 
@@ -64,9 +65,7 @@ export function createDumplingGeometry({
     for (let j = 0; j < vSegments; j++) {
       const a = i * vSegments + j;
       const b = i * vSegments + ((j + 1) % vSegments);
-      const c = (i + 1) * vSegments + j;
-      const d = (i + 1) * vSegments + ((j + 1) % vSegments);
-      indices.push(a, b, c, b, d, c);
+      indices.push(a, b, a + vSegments, b, b + vSegments, a + vSegments);
     }
   }
 
@@ -86,11 +85,7 @@ export function createDumplingGeometry({
   knob.dispose();
 
   // Centre on the origin so tumbling looks balanced.
-  merged.computeBoundingBox();
-  const centre = new Vector3();
-  merged.boundingBox.getCenter(centre);
-  merged.translate(-centre.x, -centre.y, -centre.z);
+  merged.center();
   merged.computeBoundingSphere();
-
   return merged;
 }

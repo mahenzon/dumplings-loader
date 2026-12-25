@@ -7,6 +7,7 @@ import { DEFAULT_OPTIONS, createDumplingsLoader } from 'dumplings-loader/lite';
 import { createEffects } from '../src/cartoon.js';
 import { createMotion } from '../src/motion.js';
 import { createPlayback } from '../src/playback.js';
+import { createNoiseField } from '../src/procedural.js';
 
 test('Lite imports without a DOM and bundles without peers', async (t) => {
   const entry = fileURLToPath(import.meta.resolve('dumplings-loader/lite'));
@@ -67,6 +68,15 @@ test('disabling effects skips their particles', () => {
   assert.deepEqual(motion.bubbles, []);
   assert.deepEqual(motion.steamLayers, []);
   assert.deepEqual(motion.ripples, []);
+});
+
+test('seeded noise interpolates across both edges of the repeating tile', () => {
+  const options = { baseCells: 2, octaves: 1, seed: 7 };
+  const [a, b, c, d] = createNoiseField(2, options);
+  const tile = createNoiseField(4, options);
+  assert.equal(tile[3], Math.fround((b + a) / 2));
+  assert.equal(tile[12], Math.fround((c + a) / 2));
+  assert.equal(tile[15], Math.fround((a + b + c + d) / 4));
 });
 
 function frameQueue() {

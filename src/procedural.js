@@ -1,5 +1,5 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat } from 'three';
-import { canvasTexture, rgba } from './textures.js';
+import { canvasTexture } from './textures.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -25,20 +25,27 @@ export function createNoiseField(size, { octaves = 4, baseCells = 4, persistence
   let total = 0;
   for (let o = 0; o < octaves; o++) {
     const cells = baseCells * 2 ** o;
-    const lattice = new Float32Array(cells * cells);
-    for (let i = 0; i < lattice.length; i++) lattice[i] = random();
-    const at = (x, y) => lattice[((y + cells) % cells) * cells + ((x + cells) % cells)];
-    for (let y = 0; y < size; y++) {
-      const fy = (y / size) * cells;
-      const y0 = Math.floor(fy);
-      const ty = smooth(fy - y0);
+    // Interpolate each lattice row once and reuse it for every pixel row in the cell.
+    const rows = new Float64Array(cells * size);
+    const lattice = new Float32Array(cells + 1);
+    for (let row = 0; row < cells; row++) {
+      for (let i = 0; i < cells; i++) lattice[i] = random();
+      lattice[cells] = lattice[0];
       for (let x = 0; x < size; x++) {
         const fx = (x / size) * cells;
-        const x0 = Math.floor(fx);
-        const tx = smooth(fx - x0);
-        const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
-        const bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
-        out[y * size + x] += (top + (bottom - top) * ty) * amplitude;
+        const i = Math.floor(fx);
+        rows[row * size + x] = lattice[i] + (lattice[i + 1] - lattice[i]) * smooth(fx - i);
+      }
+    }
+    for (let y = 0; y < size; y++) {
+      const fy = (y / size) * cells;
+      const row = Math.floor(fy);
+      const ty = smooth(fy - row);
+      const top = row * size;
+      const bottom = ((row + 1) % cells) * size;
+      for (let x = 0; x < size; x++) {
+        const v = rows[top + x];
+        out[y * size + x] += (v + (rows[bottom + x] - v) * ty) * amplitude;
       }
     }
     total += amplitude;
@@ -80,9 +87,10 @@ function paintNoise(ctx, size, field, alpha) {
   const px = image.data;
   for (let i = 0; i < size * size; i++) {
     const v = (field[i] - 0.5) * 255 * alpha;
-    px[i * 4] = Math.max(0, Math.min(255, px[i * 4] + v));
-    px[i * 4 + 1] = Math.max(0, Math.min(255, px[i * 4 + 1] + v));
-    px[i * 4 + 2] = Math.max(0, Math.min(255, px[i * 4 + 2] + v));
+    // ImageData already clamps writes to 0..255.
+    px[i * 4] += v;
+    px[i * 4 + 1] += v;
+    px[i * 4 + 2] += v;
   }
   ctx.putImageData(image, 0, 0);
 }
@@ -104,8 +112,8 @@ export function createBrothMaps(centre, edge, { size = 512, centreAlpha = 0.58, 
     paintNoise(ctx, s, mottle, 0.07);
     // Faint foam streaks near the wall.
     const foam = ctx.createRadialGradient(c, c, c * 0.8, c, c, c);
-    foam.addColorStop(0, rgba('#ffffff', 0));
-    foam.addColorStop(1, rgba('#ffffff', 0.35));
+    foam.addColorStop(0, '#fff0');
+    foam.addColorStop(1, 'rgba(255,255,255,0.35)');
     ctx.fillStyle = foam;
     ctx.fillRect(0, 0, s, s);
   });
