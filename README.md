@@ -76,7 +76,7 @@ The Lite entry and shared code together are about 7 KiB gzipped before bundling 
 ```
 
 That file bundles Three.js (~150 KB gzipped) and registers the tag. Pin a version in production:
-`https://unpkg.com/dumplings-loader@1.0.0`. Same file on jsDelivr:
+`https://unpkg.com/dumplings-loader@1.1.0`. Same file on jsDelivr:
 `https://cdn.jsdelivr.net/npm/dumplings-loader`, and, unversioned, from GitHub Pages:
 `https://mahenzon.github.io/dumplings-loader/dist/dumplings-loader.standalone.iife.js`.
 

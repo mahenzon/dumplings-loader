@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
 ### Added
 
 - `dumplings-loader/lite` exports a Canvas 2D cartoon loader, the `<dumplings-loader-lite>`
@@ -55,5 +57,6 @@ First public release.
 - Automatic pause when off-screen or the tab is hidden; `prefers-reduced-motion` support.
 - GitHub Pages demo, CI, release workflow with npm provenance.
 
-[Unreleased]: https://github.com/mahenzon/dumplings-loader/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/mahenzon/dumplings-loader/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/mahenzon/dumplings-loader/releases/tag/v1.1.0
 [1.0.0]: https://github.com/mahenzon/dumplings-loader/releases/tag/v1.0.0

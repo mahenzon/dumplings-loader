@@ -1,6 +1,6 @@
 {
   "name": "dumplings-loader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pelmeni tumbling in a boiling pot. A Three.js or Canvas 2D loading indicator with a Web Component and a plain JS API.",
   "type": "module",
   "main": "./dist/dumplings-loader.js",
