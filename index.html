@@ -33,8 +33,8 @@
         padding: 24px;
       }
 
-      dumplings-loader,
-      dumplings-loader-lite {
+      #main,
+      .tiny {
         width: min(80vw, 420px);
         aspect-ratio: 1;
       }
@@ -74,35 +74,12 @@
 
       .tiny {
         width: min(25vw, 120px);
-
-        --dumplings-water: #f3dde2;
-        --dumplings-water-edge: #d8b9c2;
-        --dumplings-pot: #e6dbe9;
-        --dumplings-pot-inside: #a58fae;
-      }
-
-      .tiny::part(label) {
-        display: none;
-      }
-
-      .tiny-real {
-        --dumplings-water: initial;
-        --dumplings-water-edge: initial;
-        --dumplings-pot: initial;
-        --dumplings-pot-inside: initial;
-      }
-
-      .tiny-green {
-        --dumplings-water: #dcefe3;
-        --dumplings-water-edge: #b5d3c0;
-        --dumplings-pot: #e9e0c4;
-        --dumplings-pot-inside: #b3a26f;
       }
     </style>
   </head>
   <body>
     <main>
-      <dumplings-loader id="main" appearance="realistic" count="7" label="Loading"></dumplings-loader>
+      <div id="main"></div>
 
       <div class="controls">
         <label
@@ -137,9 +114,9 @@
       </div>
 
       <div class="swatches">
-        <dumplings-loader class="tiny" count="5" label="" tumble-speed="2.4"></dumplings-loader>
-        <dumplings-loader class="tiny tiny-green" count="3" label="" spin-axis="radial"></dumplings-loader>
-        <dumplings-loader class="tiny tiny-real" appearance="realistic" count="5" label=""></dumplings-loader>
+        <div class="tiny"></div>
+        <div class="tiny"></div>
+        <div class="tiny"></div>
       </div>
 
       <nav class="links" aria-label="Project links">
@@ -150,49 +127,6 @@
       </nav>
     </main>
 
-    <script type="module">
-      // Separate functions keep Vite's preloads local to the selected renderer.
-      const load = {
-        'dumplings-loader': () => import('./src/index.js'),
-        'dumplings-loader-lite': () => import('./src/lite.js'),
-      };
-      const look = document.getElementById('appearance');
-      if (new URLSearchParams(location.search).has('lite')) look.value = 'lite';
-      let el = document.getElementById('main');
-      function showLook() {
-        const lite = look.value === 'lite';
-        const tag = lite ? 'dumplings-loader-lite' : 'dumplings-loader';
-        if (el.localName === tag) {
-          if (!lite) el.setAttribute('appearance', look.value);
-        } else {
-          for (const old of document.querySelectorAll(el.localName)) {
-            const next = document.createElement(tag);
-            for (const { name, value } of old.attributes) {
-              if (name !== 'appearance') next.setAttribute(name, value);
-            }
-            if (!lite && old === el) next.setAttribute('appearance', look.value);
-            if (!lite && old.classList.contains('tiny-real')) next.setAttribute('appearance', 'realistic');
-            old.replaceWith(next);
-          }
-          el = document.getElementById('main');
-        }
-        load[tag]();
-      }
-      showLook();
-      const bind = (id, fn) => document.getElementById(id).addEventListener('input', (e) => fn(e.target));
-      bind('appearance', showLook);
-      bind('count', (i) => {
-        el.setAttribute('count', i.value);
-        document.getElementById('countOut').value = i.value;
-      });
-      bind('orbit', (i) => el.setAttribute('orbit-speed', i.value));
-      bind('tumble', (i) => el.setAttribute('tumble-speed', i.value));
-      bind('axis', (i) => el.setAttribute('spin-axis', i.value));
-      bind('randomness', (i) => {
-        el.setAttribute('randomness', i.value);
-        document.getElementById('randomnessOut').value = i.value;
-      });
-      bind('paused', (i) => (i.checked ? el.setAttribute('paused', '') : el.removeAttribute('paused')));
-    </script>
+    <script type="module" src="./demo.js"></script>
   </body>
 </html>
