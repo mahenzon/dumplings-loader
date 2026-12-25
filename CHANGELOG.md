@@ -8,7 +8,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `dumplings-loader/lite` exports a Canvas 2D cartoon loader, the `<dumplings-loader-lite>`
-  Web Component and TypeScript declarations. The demo supports `?lite` for a Canvas-only start.
+  Web Component and TypeScript declarations.
+- The demo shows Lite, Cartoon and Realistic side by side at high resolution. Use the shared
+  controls to compare them or open `?lite` to start without downloading Three.js.
 
 ### Changed
 

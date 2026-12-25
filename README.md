@@ -12,7 +12,8 @@ for a small cartoon loader or the default [Three.js](https://threejs.org) entry 
     <img src="https://raw.githubusercontent.com/mahenzon/dumplings-loader/master/docs/demo.webp" alt="dumplings-loader: cartoon and realistic looks side by side" width="760">
   </a>
   <br>
-  <a href="https://mahenzon.github.io/dumplings-loader/"><b>▶ Live demo</b></a> — it moves: pelmeni tumble and bob, the water shimmers, steam drifts.
+  <a href="https://mahenzon.github.io/dumplings-loader/"><b>▶ Compare Lite, Cartoon and Realistic</b></a>
+  · <a href="https://mahenzon.github.io/dumplings-loader/?lite">Lite only (Canvas 2D)</a>
 </p>
 
 - **`cartoon`** (default): soft cel shading, painted water, contact shadows, bubbles, ripples, steam.
